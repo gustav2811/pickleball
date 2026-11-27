@@ -1,8 +1,8 @@
-import { neon, NeonQueryFunction } from "@neondatabase/serverless";
+import { Sql, sql as pooledSql } from "./db";
 import { generateRound } from "./pairing";
 import { Match, NewMatch, Player, Snapshot, TournamentState } from "./types";
 
-export type Sql = NeonQueryFunction<false, false>;
+export type { Sql };
 
 export function env(name: string): string {
   const value = process.env[name];
@@ -11,7 +11,8 @@ export function env(name: string): string {
 }
 
 export function db(): Sql {
-  return neon(env("DATABASE_URL"));
+  env("DATABASE_URL");
+  return pooledSql;
 }
 
 export class HttpError extends Error {
@@ -38,20 +39,25 @@ export function requireCode(code: unknown): void {
 const iso = (v: unknown): string => new Date(v as string | Date).toISOString();
 
 export async function loadSnapshot(sql: Sql): Promise<Snapshot> {
-  const [stateRows, playerRows, matchRows] = (await sql.transaction([
-    sql`select * from tournament where id = 1`,
-    sql`select * from players order by created_at`,
-    sql`select * from matches order by round, court`,
-  ])) as unknown as [Record<string, unknown>[], Record<string, unknown>[], Record<string, unknown>[]];
+  // one round trip: the whole tournament as a single JSON row
+  const rows = (await sql`
+    select
+      (select row_to_json(t) from tournament t where t.id = 1) as state,
+      (select coalesce(json_agg(p order by p.created_at), '[]'::json) from players p) as players,
+      (select coalesce(json_agg(m order by m.round, m.court), '[]'::json) from matches m) as matches`) as {
+    state: Record<string, unknown> | null;
+    players: Record<string, unknown>[];
+    matches: Match[];
+  }[];
 
-  const rawState = stateRows[0];
-  if (!rawState) throw new Error("Tournament row missing. Did you run db/schema.sql?");
+  const row = rows[0];
+  if (!row.state) throw new Error("Tournament row missing. Did you run `npm run db:schema`?");
   const state = {
-    ...rawState,
-    round_started_at: rawState.round_started_at ? iso(rawState.round_started_at) : null,
+    ...row.state,
+    round_started_at: row.state.round_started_at ? iso(row.state.round_started_at) : null,
   } as unknown as TournamentState;
-  const players = playerRows.map((p) => ({ ...p, created_at: iso(p.created_at) })) as unknown as Player[];
-  return { state, players, matches: matchRows as unknown as Match[], serverTime: Date.now() };
+  const players = row.players.map((p) => ({ ...p, created_at: iso(p.created_at) })) as unknown as Player[];
+  return { state, players, matches: row.matches, serverTime: Date.now() };
 }
 
 export const insertMatchQueries = (sql: Sql, rows: NewMatch[]) =>

@@ -10,12 +10,12 @@ export function POST(req: Request): Promise<Response> {
     const action = str(body.action, "action");
 
     const sql = db();
-    const [matchRows, stateRows] = (await sql.transaction([
-      sql`select * from matches where id = ${matchId}`,
-      sql`select current_round from tournament where id = 1`,
-    ])) as unknown as [Match[], { current_round: number }[]];
-    const match = matchRows[0];
-    const state = stateRows[0];
+    const rows = (await sql`
+      select m.*, t.current_round
+      from matches m cross join tournament t
+      where m.id = ${matchId} and t.id = 1`) as (Match & { current_round: number })[];
+    const match = rows[0];
+    const state = match ? { current_round: match.current_round } : undefined;
     if (!match || !state) throw new HttpError(404, "Match not found");
     if (match.is_fun) throw new HttpError(400, "Fun rounds are not scored");
     if (match.round !== state.current_round) throw new HttpError(400, "That round is over");

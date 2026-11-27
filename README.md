@@ -1,9 +1,11 @@
 # Gustav's Pickle Party 🏓
 
-Americano pickleball tournament app. Next.js + Neon Postgres.
+Americano pickleball tournament app. Next.js on Vercel (fra1) + Neon Postgres.
 
 ## Setup
-1. Vercel: Storage / Marketplace -> add **Neon** to the project (free). It sets `DATABASE_URL`.
-2. Neon console -> SQL Editor -> run `db/schema.sql`.
-3. Vercel env vars: add `JOIN_CODE` and `ADMIN_PASSWORD` (see `.env.example`).
-4. Local dev: `vercel env pull .env.local`, then `npm run dev`. Players at `/`, admin at `/admin`.
+1. `neon deploy` provisions the Neon services in `neon.ts` and writes `DATABASE_URL` etc. to `.env.local`.
+2. `npm run db:schema` applies `db/schema.sql` (uses the direct connection).
+3. Add `JOIN_CODE` and `ADMIN_PASSWORD` to `.env.local` and to Vercel.
+4. `npm run dev`. Players at `/`, admin at `/admin`.
+
+The database layer is `lib/db.ts`: node-postgres on the pooled `DATABASE_URL`, with `attachDatabasePool` for Vercel Fluid compute.
