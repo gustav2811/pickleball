@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { ReactNode, useState } from "react";
 import { api } from "@/lib/client";
 import { AVATARS, Player } from "@/lib/types";
@@ -98,6 +99,10 @@ export function Onboarding({
           />
           <ErrorBar message={error} />
           {busy && <p className="text-center text-lg">Checking…</p>}
+          <div className="flex justify-between pt-1 text-base underline">
+            <Link href="/rules">How to play</Link>
+            <Link href="/admin">Admin</Link>
+          </div>
         </div>
       </div>
     );

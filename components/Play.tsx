@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { ReactNode, useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { computeStandings } from "@/lib/standings";
@@ -229,6 +230,7 @@ export function Play({
   const standings = computeStandings(players, matches);
   const current = matches.filter((m) => m.round === state.current_round);
   const mine = current.find((m) => matchPlayers(m).includes(me.id));
+  const playedBefore = matches.some((m) => matchPlayers(m).includes(me.id));
   const waiting = current.filter((m) => !m.is_fun && m.status !== "confirmed").map((m) => m.court);
 
   const dink = (): void => {
@@ -305,6 +307,16 @@ export function Play({
         <Timer startedAt={state.round_started_at} skew={skew} />
         {mine ? (
           <MatchCard key={mine.id} match={mine} me={me} byId={byId} refresh={refresh} />
+        ) : !me.active ? (
+          <Card className="flex flex-col gap-2 text-center">
+            <p className="disp text-4xl">Sitting out</p>
+            <p className="text-xl">You&apos;re out of the draw. Your points stay on the board.</p>
+          </Card>
+        ) : !playedBefore ? (
+          <Card className="flex flex-col gap-2 text-center">
+            <p className="disp text-4xl">You&apos;re in</p>
+            <p className="text-xl">Welcome! You&apos;ll be on court next round. Check the rules while you wait.</p>
+          </Card>
         ) : (
           <Card className="flex flex-col gap-2 text-center">
             <p className="disp text-4xl">Resting</p>
@@ -338,19 +350,23 @@ export function Play({
               </Btn>
             </div>
             <Leaderboard standings={standings} players={players} mode={mode} highlightId={me.id} />
-            <button onClick={onLeave} className="text-center text-sm underline opacity-70">
-              Not {me.name}? Switch player
-            </button>
+            <div className="flex justify-between text-sm underline opacity-70">
+              <button onClick={onLeave}>Not {me.name}? Switch player</button>
+              <Link href="/admin">Admin</Link>
+            </div>
           </div>
         )}
       </div>
-      <nav className="grid shrink-0 grid-cols-2 gap-3 border-t-[1.5px] border-ink bg-paper p-3">
+      <nav className="grid shrink-0 grid-cols-3 gap-2 border-t-[1.5px] border-ink bg-paper p-3">
         <Btn variant={tab === "court" ? "primary" : "ghost"} className="!min-h-14" onClick={() => setTab("court")}>
-          My court
+          Court
         </Btn>
         <Btn variant={tab === "scores" ? "primary" : "ghost"} className="!min-h-14" onClick={() => setTab("scores")}>
           Scores
         </Btn>
+        <Link href="/rules" className="pill !min-h-14">
+          Rules
+        </Link>
       </nav>
     </div>
   );

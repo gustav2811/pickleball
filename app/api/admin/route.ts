@@ -3,6 +3,7 @@ import {
   HttpError,
   Sql,
   advanceIfDone,
+  createPlayer,
   db,
   regenerateCurrentRound,
   requireAdmin,
@@ -45,6 +46,16 @@ export function POST(req: Request): Promise<Response> {
         await sql`update matches set score_a = ${scoreA}, score_b = ${scoreB}, status = 'confirmed'
                   where id = ${str(body.matchId, "matchId")}`;
         await advanceIfDone(sql);
+        break;
+      }
+      case "approve":
+        await sql`update matches set status = 'confirmed'
+                  where id = ${str(body.matchId, "matchId")} and status = 'proposed'`;
+        await advanceIfDone(sql);
+        break;
+      case "add_player": {
+        const partnerId = nullableId(body.partnerId);
+        await createPlayer(sql, str(body.name, "name"), str(body.avatar, "avatar"), partnerId);
         break;
       }
       case "clear_score":

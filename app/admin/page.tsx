@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { ReactNode, useState, useSyncExternalStore } from "react";
 import { Btn, Card, ErrorBar, Leaderboard } from "@/components/ui";
 import { api, useSnapshot } from "@/lib/client";
@@ -64,6 +65,11 @@ function MatchEditor({
       </Btn>
       {!match.is_fun && (
         <>
+          {match.status === "proposed" && (
+            <Btn className="min-h-12 text-base" onClick={() => void send("approve", { matchId: match.id })}>
+              Approve {match.score_a}–{match.score_b}
+            </Btn>
+          )}
           <div className="grid grid-cols-2 gap-2">
             <input className={inputCls} inputMode="numeric" placeholder="Team A" value={a} onChange={(e) => setA(e.target.value)} />
             <input className={inputCls} inputMode="numeric" placeholder="Team B" value={b} onChange={(e) => setB(e.target.value)} />
@@ -91,6 +97,9 @@ function AdminPanel({ password, onLogout }: { password: string; onLogout: () => 
   const [rounds, setRounds] = useState("6");
   const [courts, setCourts] = useState("6");
   const [viewRound, setViewRound] = useState<number | null>(null);
+  const [newName, setNewName] = useState("");
+  const [newAvatar, setNewAvatar] = useState(AVATARS[0]);
+  const [newPartner, setNewPartner] = useState("");
   const [pairA, setPairA] = useState("");
   const [pairB, setPairB] = useState("");
 
@@ -114,16 +123,45 @@ function AdminPanel({ password, onLogout }: { password: string; onLogout: () => 
   const roundMatches = matches.filter((m) => m.round === round);
   const standings = computeStandings(players, matches);
   const active = players.filter((p) => p.active);
+  const pending =
+    state.phase === "playing"
+      ? matches.filter((m) => m.round === state.current_round && !m.is_fun && m.status !== "confirmed")
+      : [];
 
   return (
     <div className="flex h-dvh flex-col gap-4 overflow-y-auto p-4 pb-16">
       <div className="flex items-center justify-between">
-        <h1 className="disp text-5xl">Admin 🎂</h1>
+        <Link href="/" className="pill !min-h-12 !px-5 !text-base">
+          ← Home
+        </Link>
         <button onClick={onLogout} className="underline">
           Log out
         </button>
       </div>
+      <h1 className="disp text-5xl">Admin 🎂</h1>
       <ErrorBar message={error} />
+
+      {pending.length > 0 && (
+        <Card className="flex flex-col gap-3">
+          <p className="label !text-sm">Waiting on scores · round {state.current_round}</p>
+          {pending.map((m) => (
+            <div key={m.id} className="rule-soft flex items-center justify-between gap-2 pb-2">
+              <div>
+                <div className="disp text-2xl">Court {m.court}</div>
+                <div className="text-base">
+                  {m.status === "proposed" ? `Proposed ${m.score_a}–${m.score_b}` : "No score yet"}
+                </div>
+              </div>
+              {m.status === "proposed" && (
+                <Btn className="!min-h-12 !px-5 text-base" onClick={() => void send("approve", { matchId: m.id })}>
+                  Approve
+                </Btn>
+              )}
+            </div>
+          ))}
+          <p className="text-sm">Enter a score for any court in the round list below.</p>
+        </Card>
+      )}
 
       <Card className="flex flex-col gap-3">
         <p className="label !text-sm">
@@ -207,6 +245,7 @@ function AdminPanel({ password, onLogout }: { password: string; onLogout: () => 
           </div>
           <p>
             Partner: {players.find((x) => x.id === p.partner_id)?.name ?? "none"}
+            {!p.active && " · sitting out (score kept)"}
           </p>
           <div className="grid grid-cols-3 gap-2">
             <Btn
@@ -214,7 +253,7 @@ function AdminPanel({ password, onLogout }: { password: string; onLogout: () => 
               className="min-h-12 text-sm"
               onClick={() => void send("update_player", { playerId: p.id, active: !p.active })}
             >
-              {p.active ? "Active" : "Out"}
+              {p.active ? "Take out" : "Put back in"}
             </Btn>
             <Btn variant="ghost" className="min-h-12 text-sm" onClick={() => void send("update_player", { playerId: p.id, unpartner: true })}>
               Unpair
@@ -222,13 +261,48 @@ function AdminPanel({ password, onLogout }: { password: string; onLogout: () => 
             <Btn
               variant="danger"
               className="min-h-12 text-sm"
-              onClick={() => confirmThen(`Delete ${p.name}?`, () => send("delete_player", { playerId: p.id }))}
+              onClick={() => confirmThen(`Delete ${p.name}? Their scores are wiped and they can rejoin from scratch.`, () => send("delete_player", { playerId: p.id }))}
             >
               Delete
             </Btn>
           </div>
         </Card>
       ))}
+
+      <Card className="flex flex-col gap-2">
+        <p className="label">Add a player (no phone)</p>
+        <input className={inputCls} placeholder="Name" value={newName} onChange={(e) => setNewName(e.target.value)} />
+        <div className="grid grid-cols-[auto_1fr] gap-2">
+          <select value={newAvatar} onChange={(e) => setNewAvatar(e.target.value)} className="field !w-auto !p-2 !text-2xl">
+            {AVATARS.map((a) => (
+              <option key={a}>{a}</option>
+            ))}
+          </select>
+          <select value={newPartner} onChange={(e) => setNewPartner(e.target.value)} className={inputCls}>
+            <option value="">No partner</option>
+            {players
+              .filter((p) => !p.partner_id)
+              .map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.avatar} {p.name}
+                </option>
+              ))}
+          </select>
+        </div>
+        <Btn
+          disabled={!newName.trim()}
+          onClick={() =>
+            void send("add_player", { name: newName, avatar: newAvatar, partnerId: newPartner }).then(() => {
+              setNewName("");
+              setNewPartner("");
+              setNewAvatar(AVATARS[Math.floor(Math.random() * AVATARS.length)]);
+            })
+          }
+        >
+          Add player
+        </Btn>
+        {state.phase === "playing" && <p className="text-sm">They slot into the next round.</p>}
+      </Card>
 
       <Card className="flex flex-col gap-2">
         <p className="label">Pair two players</p>

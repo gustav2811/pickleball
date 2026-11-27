@@ -1,6 +1,6 @@
 import { Sql, sql as pooledSql } from "./db";
 import { generateRound } from "./pairing";
-import { Match, NewMatch, Player, Snapshot, TournamentState } from "./types";
+import { AVATARS, Match, NewMatch, Player, Snapshot, TournamentState } from "./types";
 
 export type { Sql };
 
@@ -116,4 +116,28 @@ export async function advanceIfDone(sql: Sql, force = false): Promise<void> {
     returning id`;
   if (claim.length === 0) return;
   await sql.transaction(insertMatchQueries(sql, rows));
+}
+
+/** Insert a player, optionally pairing them with an unpaired partner. Late joiners are picked up by the next round. */
+export async function createPlayer(
+  sql: Sql,
+  name: string,
+  avatar: string,
+  partnerId: string | null,
+): Promise<string> {
+  if (!AVATARS.includes(avatar)) throw new HttpError(400, "Bad avatar");
+  if (partnerId) {
+    const rows = (await sql`select name, partner_id from players where id = ${partnerId}`) as Pick<
+      Player,
+      "name" | "partner_id"
+    >[];
+    if (!rows[0]) throw new HttpError(400, "Partner not found");
+    if (rows[0].partner_id) throw new HttpError(400, `${rows[0].name} already has a partner`);
+  }
+  const created = (await sql`
+    insert into players (name, avatar, partner_id) values (${name.slice(0, 24)}, ${avatar}, ${partnerId})
+    returning id`) as { id: string }[];
+  const id = created[0].id;
+  if (partnerId) await sql`update players set partner_id = ${id} where id = ${partnerId}`;
+  return id;
 }
