@@ -161,7 +161,14 @@ export function generateRound(
     is_fun: false,
   }));
 
-  const fun = shuffle(best.leftover);
+  // fun court: couples go first so each couple lands on the same team
+  const funUnits = new Map<string, string[]>();
+  for (const id of shuffle(best.leftover)) {
+    const partner = coupleOf.get(id);
+    const key = partner && best.leftover.includes(partner) && coupleOf.get(partner) === id ? pairKey(id, partner) : id;
+    funUnits.set(key, [...(funUnits.get(key) ?? []), id]);
+  }
+  const fun = [...funUnits.values()].sort((a, b) => b.length - a.length).flat();
   if (result.length < courts && fun.length >= 2) {
     result.push({
       round,
