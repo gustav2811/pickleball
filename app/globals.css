@@ -1,0 +1,197 @@
+@import "tailwindcss";
+
+/* Long Table: single-ink editorial system. One ink on cream paper. */
+:root {
+  --paper: #faf1e2;
+  --ink: #b53d2a;
+  --ink-dp: #8e2d1f;
+  --ink-32: rgba(181, 61, 42, 0.32);
+  --ink-78: rgba(181, 61, 42, 0.78);
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-ink-dp: var(--ink-dp);
+  --font-disp: var(--font-bricolage), sans-serif;
+  --font-serif: var(--font-fraunces), Georgia, serif;
+}
+
+html,
+body {
+  background: var(--paper);
+  color: var(--ink);
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+body {
+  font-family: var(--font-fraunces), Georgia, serif;
+  font-style: italic;
+  font-size: 18px;
+  line-height: 1.45;
+}
+
+/* printed-paper dot texture */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.1;
+  z-index: 60;
+  background-image: radial-gradient(circle at 1px 1px, rgba(181, 61, 42, 0.5) 0.5px, transparent 1px);
+  background-size: 4px 4px;
+}
+
+button {
+  touch-action: manipulation;
+  font-family: inherit;
+}
+
+input,
+select {
+  font-family: inherit;
+  color: var(--ink);
+}
+
+input::placeholder {
+  color: var(--ink-32);
+}
+
+@layer components {
+/* display voice: Bricolage 800 uppercase, tight tracking */
+.disp {
+  font-family: var(--font-bricolage), sans-serif;
+  font-style: normal;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: -0.012em;
+  line-height: 0.92;
+}
+
+/* tracked small label */
+.label {
+  font-family: var(--font-bricolage), sans-serif;
+  font-style: normal;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.roman {
+  font-style: normal;
+}
+
+/* jumbo italic numeral */
+.numeral {
+  font-family: var(--font-fraunces), Georgia, serif;
+  font-style: italic;
+  font-weight: 400;
+  line-height: 0.86;
+  letter-spacing: -0.02em;
+}
+
+.card {
+  border: 1.5px solid var(--ink);
+  padding: 18px;
+}
+
+.rule {
+  border-bottom: 1.5px solid var(--ink);
+}
+
+.rule-soft {
+  border-bottom: 1px solid var(--ink-32);
+}
+
+.rule-dash {
+  border-bottom: 1px dashed var(--ink-32);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  padding: 0 28px;
+  min-height: 64px;
+  width: 100%;
+  font-style: italic;
+  font-weight: 600;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--ink);
+  background: transparent;
+}
+
+.pill:active {
+  background: var(--ink-32);
+}
+
+.pill-fill {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.pill-fill:active {
+  background: var(--ink-dp);
+}
+
+.pill:disabled {
+  opacity: 0.35;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+  font-size: 18px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.rect-tag {
+  display: inline-flex;
+  align-items: center;
+  border: 1.5px solid var(--ink);
+  padding: 6px 14px;
+  font-size: 16px;
+  line-height: 1.1;
+}
+
+.field {
+  width: 100%;
+  border: 1.5px solid var(--ink);
+  background: transparent;
+  padding: 14px 16px;
+  font-size: 22px;
+  font-weight: 600;
+  border-radius: 0;
+}
+
+.field:focus {
+  outline: 3px solid var(--ink-32);
+  outline-offset: 0;
+}
+
+}
+
+@keyframes rain {
+  to {
+    transform: translateY(110vh) rotate(360deg);
+  }
+}
+
+.rain-drop {
+  animation-name: rain;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
