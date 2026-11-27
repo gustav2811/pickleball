@@ -1,4 +1,4 @@
--- Run this once in Supabase: SQL Editor -> New query -> paste -> Run
+-- Run this once against your Neon database (Neon console -> SQL Editor).
 
 create table if not exists tournament (
   id int primary key default 1 check (id = 1),
@@ -34,9 +34,3 @@ create table if not exists matches (
   submitted_by uuid,
   unique (round, court)
 );
-
--- The app only talks to the DB from server routes using the service role key,
--- so lock the tables down for the public anon key.
-alter table tournament enable row level security;
-alter table players enable row level security;
-alter table matches enable row level security;

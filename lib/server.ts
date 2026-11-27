@@ -1,6 +1,8 @@
-import { createClient, SupabaseClient } from "@supabase/supabase-js";
+import { neon, NeonQueryFunction } from "@neondatabase/serverless";
 import { generateRound } from "./pairing";
-import { Match, Player, Snapshot, TournamentState } from "./types";
+import { Match, NewMatch, Player, Snapshot, TournamentState } from "./types";
+
+export type Sql = NeonQueryFunction<false, false>;
 
 export function env(name: string): string {
   const value = process.env[name];
@@ -8,10 +10,8 @@ export function env(name: string): string {
   return value;
 }
 
-export function db(): SupabaseClient {
-  return createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), {
-    auth: { persistSession: false },
-  });
+export function db(): Sql {
+  return neon(env("DATABASE_URL"));
 }
 
 export class HttpError extends Error {
@@ -35,89 +35,79 @@ export function requireCode(code: unknown): void {
   }
 }
 
-function must<T>(result: { data: T | null; error: { message: string } | null }): T {
-  if (result.error) throw new Error(result.error.message);
-  if (result.data === null) throw new Error("No data returned");
-  return result.data;
+const iso = (v: unknown): string => new Date(v as string | Date).toISOString();
+
+export async function loadSnapshot(sql: Sql): Promise<Snapshot> {
+  const [stateRows, playerRows, matchRows] = (await sql.transaction([
+    sql`select * from tournament where id = 1`,
+    sql`select * from players order by created_at`,
+    sql`select * from matches order by round, court`,
+  ])) as unknown as [Record<string, unknown>[], Record<string, unknown>[], Record<string, unknown>[]];
+
+  const rawState = stateRows[0];
+  if (!rawState) throw new Error("Tournament row missing. Did you run db/schema.sql?");
+  const state = {
+    ...rawState,
+    round_started_at: rawState.round_started_at ? iso(rawState.round_started_at) : null,
+  } as unknown as TournamentState;
+  const players = playerRows.map((p) => ({ ...p, created_at: iso(p.created_at) })) as unknown as Player[];
+  return { state, players, matches: matchRows as unknown as Match[], serverTime: Date.now() };
 }
 
-export async function loadSnapshot(sb: SupabaseClient): Promise<Snapshot> {
-  const [state, players, matches] = await Promise.all([
-    sb.from("tournament").select("*").eq("id", 1).single(),
-    sb.from("players").select("*").order("created_at"),
-    sb.from("matches").select("*").order("round").order("court"),
-  ]);
-  return {
-    state: must<TournamentState>(state),
-    players: must<Player[]>(players),
-    matches: must<Match[]>(matches),
-    serverTime: Date.now(),
-  };
-}
+export const insertMatchQueries = (sql: Sql, rows: NewMatch[]) =>
+  rows.map(
+    (r) =>
+      sql`insert into matches (round, court, a1, a2, b1, b2, is_fun)
+          values (${r.round}, ${r.court}, ${r.a1}, ${r.a2}, ${r.b1}, ${r.b2}, ${r.is_fun})`,
+  );
 
-async function insertMatches(sb: SupabaseClient, rows: ReturnType<typeof generateRound>): Promise<void> {
-  const { error } = await sb.from("matches").insert(rows);
-  if (error) throw new Error(error.message);
-}
-
-export async function startTournament(
-  sb: SupabaseClient,
-  totalRounds: number,
-  courts: number,
-): Promise<void> {
-  const snap = await loadSnapshot(sb);
+export async function startTournament(sql: Sql, totalRounds: number, courts: number): Promise<void> {
+  const snap = await loadSnapshot(sql);
   if (snap.state.phase !== "lobby") throw new HttpError(400, "Already started");
   const rows = generateRound(snap.players, [], courts, 1);
-  await insertMatches(sb, rows);
-  const { error } = await sb
-    .from("tournament")
-    .update({
-      phase: "playing",
-      current_round: 1,
-      total_rounds: totalRounds,
-      courts,
-      round_started_at: new Date().toISOString(),
-    })
-    .eq("id", 1);
-  if (error) throw new Error(error.message);
+  await sql.transaction([
+    ...insertMatchQueries(sql, rows),
+    sql`update tournament
+        set phase = 'playing', current_round = 1, total_rounds = ${totalRounds},
+            courts = ${courts}, round_started_at = now()
+        where id = 1`,
+  ]);
 }
 
 /** Re-roll the current round (wipes its scores). */
-export async function regenerateCurrentRound(sb: SupabaseClient): Promise<void> {
-  const snap = await loadSnapshot(sb);
+export async function regenerateCurrentRound(sql: Sql): Promise<void> {
+  const snap = await loadSnapshot(sql);
   if (snap.state.phase !== "playing") throw new HttpError(400, "Not playing");
   const round = snap.state.current_round;
   const history = snap.matches.filter((m) => m.round < round);
   const rows = generateRound(snap.players, history, snap.state.courts, round);
-  const del = await sb.from("matches").delete().eq("round", round);
-  if (del.error) throw new Error(del.error.message);
-  await insertMatches(sb, rows);
-  await sb.from("tournament").update({ round_started_at: new Date().toISOString() }).eq("id", 1);
+  await sql.transaction([
+    sql`delete from matches where round = ${round}`,
+    ...insertMatchQueries(sql, rows),
+    sql`update tournament set round_started_at = now() where id = 1`,
+  ]);
 }
 
 /** Move to the next round once every scoring match is confirmed (or when forced). */
-export async function advanceIfDone(sb: SupabaseClient, force = false): Promise<void> {
-  const snap = await loadSnapshot(sb);
+export async function advanceIfDone(sql: Sql, force = false): Promise<void> {
+  const snap = await loadSnapshot(sql);
   const { state } = snap;
   if (state.phase !== "playing") return;
   const current = snap.matches.filter((m) => m.round === state.current_round);
   if (!force && current.some((m) => !m.is_fun && m.status !== "confirmed")) return;
 
   if (state.current_round >= state.total_rounds) {
-    await sb.from("tournament").update({ phase: "finished" }).eq("id", 1);
+    await sql`update tournament set phase = 'finished' where id = 1`;
     return;
   }
 
   const next = state.current_round + 1;
   const rows = generateRound(snap.players, snap.matches, state.courts, next);
   // claim the round first so two simultaneous confirms can't both generate it
-  const claim = await sb
-    .from("tournament")
-    .update({ current_round: next, round_started_at: new Date().toISOString() })
-    .eq("id", 1)
-    .eq("current_round", state.current_round)
-    .select();
-  if (claim.error) throw new Error(claim.error.message);
-  if (!claim.data || claim.data.length === 0) return;
-  await insertMatches(sb, rows);
+  const claim = await sql`
+    update tournament set current_round = ${next}, round_started_at = now()
+    where id = 1 and current_round = ${state.current_round}
+    returning id`;
+  if (claim.length === 0) return;
+  await sql.transaction(insertMatchQueries(sql, rows));
 }

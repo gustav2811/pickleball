@@ -1,7 +1,6 @@
 import { handle, int, readBody, str } from "@/lib/route";
 import { HttpError, advanceIfDone, db } from "@/lib/server";
-import { Match, TournamentState, teamOf } from "@/lib/types";
-
+import { Match, teamOf } from "@/lib/types";
 
 export function POST(req: Request): Promise<Response> {
   return handle(async () => {
@@ -10,13 +9,13 @@ export function POST(req: Request): Promise<Response> {
     const playerId = str(body.playerId, "playerId");
     const action = str(body.action, "action");
 
-    const sb = db();
-    const [matchRes, stateRes] = await Promise.all([
-      sb.from("matches").select("*").eq("id", matchId).single(),
-      sb.from("tournament").select("*").eq("id", 1).single(),
-    ]);
-    const match = matchRes.data as Match | null;
-    const state = stateRes.data as TournamentState | null;
+    const sql = db();
+    const [matchRows, stateRows] = (await sql.transaction([
+      sql`select * from matches where id = ${matchId}`,
+      sql`select current_round from tournament where id = 1`,
+    ])) as unknown as [Match[], { current_round: number }[]];
+    const match = matchRows[0];
+    const state = stateRows[0];
     if (!match || !state) throw new HttpError(404, "Match not found");
     if (match.is_fun) throw new HttpError(400, "Fun rounds are not scored");
     if (match.round !== state.current_round) throw new HttpError(400, "That round is over");
@@ -27,26 +26,19 @@ export function POST(req: Request): Promise<Response> {
     if (action === "submit") {
       const scoreA = int(body.scoreA, "score", 0, 99);
       const scoreB = int(body.scoreB, "score", 0, 99);
-      const { error } = await sb
-        .from("matches")
-        .update({ score_a: scoreA, score_b: scoreB, status: "proposed", submitted_by: playerId })
-        .eq("id", matchId);
-      if (error) throw new Error(error.message);
+      await sql`update matches
+                set score_a = ${scoreA}, score_b = ${scoreB}, status = 'proposed', submitted_by = ${playerId}
+                where id = ${matchId} and status <> 'confirmed'`;
     } else if (action === "confirm") {
       if (match.status !== "proposed" || !match.submitted_by) throw new HttpError(400, "Nothing to accept");
       if (teamOf(match, match.submitted_by) === myTeam) {
         throw new HttpError(403, "The other team must accept the score");
       }
-      const { error } = await sb.from("matches").update({ status: "confirmed" }).eq("id", matchId);
-      if (error) throw new Error(error.message);
-      await advanceIfDone(sb);
+      await sql`update matches set status = 'confirmed' where id = ${matchId} and status = 'proposed'`;
+      await advanceIfDone(sql);
     } else if (action === "reject") {
       if (match.status !== "proposed") throw new HttpError(400, "Nothing to reject");
-      const { error } = await sb
-        .from("matches")
-        .update({ status: "open", submitted_by: null })
-        .eq("id", matchId);
-      if (error) throw new Error(error.message);
+      await sql`update matches set status = 'open', submitted_by = null where id = ${matchId} and status = 'proposed'`;
     } else {
       throw new HttpError(400, "Unknown action");
     }
