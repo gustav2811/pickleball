@@ -34,6 +34,8 @@ export interface TournamentState {
   current_round: number;
   total_rounds: number;
   courts: number;
+  /** comma-separated court labels in order; empty means 1..N. May be missing before the migration runs. */
+  court_names?: string;
   round_started_at: string | null;
 }
 
@@ -68,3 +70,26 @@ export const teamOf = (m: Match, playerId: string): "a" | "b" | null => {
   if (m.b1 === playerId || m.b2 === playerId) return "b";
   return null;
 };
+
+/** Label for court number n (1-based): the configured name, else the number. */
+export const courtLabel = (state: Pick<TournamentState, "court_names">, n: number): string => {
+  const names = (state.court_names ?? "").split(",").map((s) => s.trim());
+  return names[n - 1] || String(n);
+};
+
+/** Turn admin input ("21-26" or "A, B, C") into the stored comma-separated list. */
+export function normalizeCourtNames(input: string): string {
+  const range = /^\s*(\d+)\s*-\s*(\d+)\s*$/.exec(input);
+  if (range) {
+    const [from, to] = [Number(range[1]), Number(range[2])];
+    if (to >= from && to - from < 12) {
+      return Array.from({ length: to - from + 1 }, (_, i) => String(from + i)).join(",");
+    }
+  }
+  return input
+    .split(",")
+    .slice(0, 12)
+    .map((s) => s.trim().slice(0, 6))
+    .join(",")
+    .replace(/,+$/, "");
+}

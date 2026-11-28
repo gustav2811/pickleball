@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ReactNode, useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { computeStandings } from "@/lib/standings";
-import { Match, Player, Snapshot, matchPlayers, teamOf } from "@/lib/types";
+import { Match, Player, Snapshot, courtLabel, matchPlayers, teamOf } from "@/lib/types";
 import { Btn, Card, EmojiRain, ErrorBar, Leaderboard, PlayerChip, Topbar } from "./ui";
 
 const PLAY_SECONDS = 9 * 60;
@@ -81,11 +81,13 @@ function MatchCard({
   match,
   me,
   byId,
+  courtName,
   refresh,
 }: {
   match: Match;
   me: Player;
   byId: Map<string, Player>;
+  courtName: string;
   refresh: () => Promise<void>;
 }): ReactNode {
   const myTeam = teamOf(match, me.id);
@@ -193,7 +195,7 @@ function MatchCard({
       <div className="rule flex items-center gap-4 pb-3">
         <div className="shrink-0">
           <div className="label">{match.is_fun ? "Fun" : "Court"}</div>
-          <div className="numeral text-[84px]">{match.court}</div>
+          <div className="numeral text-[84px]">{courtName}</div>
         </div>
         <div className="grid min-w-0 flex-1 grid-cols-2 gap-3">
           {teamBlock(myPair, "Your team")}
@@ -231,7 +233,7 @@ export function Play({
   const current = matches.filter((m) => m.round === state.current_round);
   const mine = current.find((m) => matchPlayers(m).includes(me.id));
   const playedBefore = matches.some((m) => matchPlayers(m).includes(me.id));
-  const waiting = current.filter((m) => !m.is_fun && m.status !== "confirmed").map((m) => m.court);
+  const waiting = current.filter((m) => !m.is_fun && m.status !== "confirmed").map((m) => courtLabel(state, m.court));
 
   const dink = (): void => {
     const n = dinks + 1;
@@ -306,7 +308,7 @@ export function Play({
         </div>
         <Timer startedAt={state.round_started_at} skew={skew} />
         {mine ? (
-          <MatchCard key={mine.id} match={mine} me={me} byId={byId} refresh={refresh} />
+          <MatchCard key={mine.id} match={mine} me={me} byId={byId} courtName={courtLabel(state, mine.court)} refresh={refresh} />
         ) : !me.active ? (
           <Card className="flex flex-col gap-2 text-center">
             <p className="disp text-4xl">Sitting out</p>

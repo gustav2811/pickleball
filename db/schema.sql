@@ -8,6 +8,8 @@ create table if not exists tournament (
   courts int not null default 6,
   round_started_at timestamptz
 );
+-- comma-separated court labels in order (e.g. '21,22,23'); empty = plain 1..N
+alter table tournament add column if not exists court_names text not null default '';
 insert into tournament (id) values (1) on conflict do nothing;
 
 create table if not exists players (

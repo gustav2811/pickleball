@@ -5,7 +5,7 @@ import { ReactNode, useState, useSyncExternalStore } from "react";
 import { Btn, Card, ErrorBar, Leaderboard } from "@/components/ui";
 import { api, useSnapshot } from "@/lib/client";
 import { computeStandings } from "@/lib/standings";
-import { AVATARS, Match, Player } from "@/lib/types";
+import { AVATARS, Match, Player, courtLabel } from "@/lib/types";
 
 const PW_KEY = "americano-admin-pw";
 
@@ -22,10 +22,12 @@ function MatchEditor({
   match,
   players,
   send,
+  courtName,
 }: {
   match: Match;
   players: Player[];
   send: Send;
+  courtName: string;
 }): ReactNode {
   const [slots, setSlots] = useState({ a1: match.a1 ?? "", a2: match.a2 ?? "", b1: match.b1 ?? "", b2: match.b2 ?? "" });
   const [a, setA] = useState(String(match.score_a ?? ""));
@@ -50,7 +52,7 @@ function MatchEditor({
     <Card className="flex flex-col gap-2">
       <div className="flex items-center justify-between">
         <span className="disp text-3xl">
-          Court {match.court} {match.is_fun ? "(fun)" : ""}
+          Court {courtName} {match.is_fun ? "(fun)" : ""}
         </span>
         <span className="rect-tag">{match.status}</span>
       </div>
@@ -94,8 +96,10 @@ function MatchEditor({
 function AdminPanel({ password, onLogout }: { password: string; onLogout: () => void }): ReactNode {
   const { snap, refresh } = useSnapshot(3000);
   const [error, setError] = useState<string | null>(null);
-  const [rounds, setRounds] = useState("6");
-  const [courts, setCourts] = useState("6");
+  // null = untouched: show what is saved, so "Update" never overwrites with stale defaults
+  const [roundsInput, setRounds] = useState<string | null>(null);
+  const [courtsInput, setCourts] = useState<string | null>(null);
+  const [namesInput, setNames] = useState<string | null>(null);
   const [viewRound, setViewRound] = useState<number | null>(null);
   const [newName, setNewName] = useState("");
   const [newAvatar, setNewAvatar] = useState(AVATARS[0]);
@@ -119,6 +123,9 @@ function AdminPanel({ password, onLogout }: { password: string; onLogout: () => 
 
   if (!snap) return <p className="p-6 text-xl">Loading…</p>;
   const { state, players, matches } = snap;
+  const rounds = roundsInput ?? String(state.total_rounds);
+  const courts = courtsInput ?? String(state.courts);
+  const courtNames = namesInput ?? (state.court_names ?? "").split(",").join(", ");
   const round = viewRound ?? state.current_round;
   const roundMatches = matches.filter((m) => m.round === round);
   const standings = computeStandings(players, matches);
@@ -147,7 +154,7 @@ function AdminPanel({ password, onLogout }: { password: string; onLogout: () => 
           {pending.map((m) => (
             <div key={m.id} className="rule-soft flex items-center justify-between gap-2 pb-2">
               <div>
-                <div className="disp text-2xl">Court {m.court}</div>
+                <div className="disp text-2xl">Court {courtLabel(state, m.court)}</div>
                 <div className="text-base">
                   {m.status === "proposed" ? `Proposed ${m.score_a}–${m.score_b}` : "No score yet"}
                 </div>
@@ -177,13 +184,23 @@ function AdminPanel({ password, onLogout }: { password: string; onLogout: () => 
             <input className={inputCls} inputMode="numeric" value={courts} onChange={(e) => setCourts(e.target.value)} />
           </label>
         </div>
+        <label className="label flex flex-col gap-1">
+          Court names (optional, in order)
+          <input
+            className={inputCls}
+            value={courtNames}
+            placeholder="21-26  or  A, B, C"
+            onChange={(e) => setNames(e.target.value)}
+          />
+        </label>
+        <p className="text-sm">Shown as &quot;Court 21&quot;. Blank = 1, 2, 3… Takes effect immediately on all phones.</p>
         {state.phase === "lobby" && (
-          <Btn onClick={() => void send("start", { totalRounds: Number(rounds), courts: Number(courts) })}>
+          <Btn onClick={() => void send("start", { totalRounds: Number(rounds), courts: Number(courts), courtNames })}>
             Start tournament
           </Btn>
         )}
         {state.phase !== "lobby" && (
-          <Btn variant="ghost" onClick={() => void send("settings", { totalRounds: Number(rounds), courts: Number(courts) })}>
+          <Btn variant="ghost" onClick={() => void send("settings", { totalRounds: Number(rounds), courts: Number(courts), courtNames })}>
             Update rounds / courts
           </Btn>
         )}
@@ -219,7 +236,7 @@ function AdminPanel({ password, onLogout }: { password: string; onLogout: () => 
             ))}
           </div>
           {roundMatches.map((m) => (
-            <MatchEditor key={`${m.id}-${m.status}-${m.score_a}-${m.score_b}-${m.a1}-${m.a2}-${m.b1}-${m.b2}`} match={m} players={players} send={send} />
+            <MatchEditor courtName={courtLabel(state, m.court)} key={`${m.id}-${m.status}-${m.score_a}-${m.score_b}-${m.a1}-${m.a2}-${m.b1}-${m.b2}`} match={m} players={players} send={send} />
           ))}
         </>
       )}

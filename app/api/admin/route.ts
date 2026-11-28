@@ -1,4 +1,5 @@
 import { handle, int, readBody, str } from "@/lib/route";
+import { normalizeCourtNames } from "@/lib/types";
 import {
   HttpError,
   Sql,
@@ -23,9 +24,11 @@ export function POST(req: Request): Promise<Response> {
       case "check":
         break;
       case "start":
+        await saveCourtNames(sql, body.courtNames);
         await startTournament(sql, int(body.totalRounds, "rounds", 1, 12), int(body.courts, "courts", 1, 12));
         break;
       case "settings":
+        await saveCourtNames(sql, body.courtNames);
         await sql`update tournament
                   set total_rounds = ${int(body.totalRounds, "rounds", 1, 12)},
                       courts = ${int(body.courts, "courts", 1, 12)}
@@ -97,6 +100,21 @@ export function POST(req: Request): Promise<Response> {
     }
     return { ok: true };
   });
+}
+
+async function saveCourtNames(sql: Sql, value: unknown): Promise<void> {
+  if (typeof value !== "string") return;
+  const names = normalizeCourtNames(value);
+  try {
+    await sql`update tournament set court_names = ${names} where id = 1`;
+  } catch (err) {
+    // blank names + migration not applied yet: nothing to save, don't break start/settings
+    if (names === "" && err instanceof Error && /court_names/.test(err.message)) return;
+    if (/court_names/.test(err instanceof Error ? err.message : "")) {
+      throw new HttpError(500, "Run `npm run db:schema` first (court_names column missing)");
+    }
+    throw err;
+  }
 }
 
 async function updatePlayer(sql: Sql, body: Record<string, unknown>): Promise<void> {
