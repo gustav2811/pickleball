@@ -96,11 +96,27 @@ export function generateRound(
     const chosen: Unit[] = [];
     const rest: Unit[] = [];
     let slots = 0;
+    // only take a unit if the remaining units can still fill the courts exactly
+    // (otherwise couples + odd singles strand a partial court and the round loses a court)
+    let singlesLeft = prioritised.filter((u) => u.ids.length === 1).length;
+    let couplesLeft = prioritised.length - singlesLeft;
     for (const u of prioritised) {
-      if (slots + u.ids.length <= slotsNeeded) {
+      if (u.ids.length === 1) singlesLeft--;
+      else couplesLeft--;
+      const rem = slotsNeeded - slots - u.ids.length;
+      let fillable = rem >= 0 && rem <= 2 * couplesLeft + singlesLeft;
+      if (fillable && rem > 0) {
+        fillable = false;
+        for (let c = 0; c <= couplesLeft && 2 * c <= rem; c++) {
+          if (rem - 2 * c <= singlesLeft) fillable = true;
+        }
+      }
+      if (fillable) {
         chosen.push(u);
         slots += u.ids.length;
-      } else rest.push(u);
+      } else {
+        rest.push(u);
+      }
     }
 
     // 2. order chosen units by rank with noise (more noise as iterations go on)
