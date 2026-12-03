@@ -5,8 +5,19 @@
   --paper: #faf1e2;
   --ink: #b53d2a;
   --ink-dp: #8e2d1f;
-  --ink-32: rgba(181, 61, 42, 0.32);
-  --ink-78: rgba(181, 61, 42, 0.78);
+  --ink-rgb: 181, 61, 42;
+  --ink-32: rgba(var(--ink-rgb), 0.32);
+  --ink-78: rgba(var(--ink-rgb), 0.78);
+  /* the one accent: only ever used to mark who is serving */
+  --ball: #d9f03a;
+}
+
+/* padel: glass-white paper, court-blue ink. Set on <html> from the tournament's format (see lib/client.ts). */
+:root[data-format="padel"] {
+  --paper: #eef3f9;
+  --ink: #123c8c;
+  --ink-dp: #0c2a66;
+  --ink-rgb: 18, 60, 140;
 }
 
 @theme inline {
@@ -40,7 +51,7 @@ body::before {
   pointer-events: none;
   opacity: 0.1;
   z-index: 60;
-  background-image: radial-gradient(circle at 1px 1px, rgba(181, 61, 42, 0.5) 0.5px, transparent 1px);
+  background-image: radial-gradient(circle at 1px 1px, rgba(var(--ink-rgb), 0.5) 0.5px, transparent 1px);
   background-size: 4px 4px;
 }
 
@@ -97,6 +108,12 @@ input::placeholder {
 .card {
   border: 1.5px solid var(--ink);
   padding: 18px;
+}
+
+/* "this is the serve": ball yellow behind ink */
+.serve-panel {
+  background: var(--ball);
+  color: var(--ink);
 }
 
 .rule {

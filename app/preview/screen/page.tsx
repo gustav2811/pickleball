@@ -1,9 +1,11 @@
 "use client";
 
-import { ReactNode, Suspense, useSyncExternalStore } from "react";
+import { ReactNode, Suspense, useEffect, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
 import { Onboarding, Step } from "@/components/Onboarding";
 import { Play } from "@/components/Play";
+import { applyFormatTheme } from "@/lib/client";
+import { FORMATS } from "@/lib/format";
 import { AVATARS, Match, Player, Snapshot } from "@/lib/types";
 
 const NAMES = ["Gustav", "Sam", "Lerato", "Thabo", "Annie", "Mike", "Zoe", "Dan", "Priya", "Jonas", "Nomsa", "Kyle", "Bianca", "Ravi", "Tumi", "Chloe", "Pieter", "Aisha", "Luca", "Mandla", "Sipho", "Hannah"];
@@ -39,6 +41,7 @@ const Now = (): number => Date.now();
 function Screen(): ReactNode {
   const s = useSearchParams().get("s") ?? "playing";
   const padel = s.startsWith("padel");
+  useEffect(() => applyFormatTheme(padel ? "padel" : "pickleball"), [padel]);
   const big = s.endsWith("22");
   const players = mkPlayers(big ? 22 : 8);
   const hist = history(big ? 22 : 8);
@@ -60,11 +63,12 @@ function Screen(): ReactNode {
     matches = [...r1, ...r2, ...r3];
   }
 
-  if (["join", "who", "new"].includes(s)) {
-    const step: Step = s === "join" ? "code" : s === "who" ? "who" : "new";
+  const scene = s.replace(/^padel-/, "");
+  if (["join", "who", "new"].includes(scene)) {
+    const step: Step = scene === "join" ? "code" : scene === "who" ? "who" : "new";
     return (
       <main className="h-dvh p-5">
-        <Onboarding players={mkPlayers(20)} onDone={() => undefined} onBadgeTap={() => undefined} initialStep={step} />
+        <Onboarding players={mkPlayers(20)} format={FORMATS[padel ? "padel" : "pickleball"]} onDone={() => undefined} onBadgeTap={() => undefined} initialStep={step} />
       </main>
     );
   }

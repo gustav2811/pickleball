@@ -5,6 +5,7 @@ import { Onboarding } from "@/components/Onboarding";
 import { Play } from "@/components/Play";
 import { EmojiRain } from "@/components/ui";
 import { useSnapshot } from "@/lib/client";
+import { formatOf } from "@/lib/format";
 
 const STORAGE_KEY = "americano-player-id";
 
@@ -50,14 +51,16 @@ export default function Home(): ReactNode {
     return <main className="p-6 text-center text-2xl">{error ?? "Loading…"}</main>;
   }
 
+  const format = formatOf(snap.state);
+
   if (me) {
     return <Play snap={snap} skew={skew} me={me} refresh={refresh} onLeave={() => setPlayer(null)} />;
   }
 
   return (
     <main className="h-dvh p-5">
-      {rain && <EmojiRain onDone={() => setRain(false)} />}
-      <Onboarding players={snap.players} onDone={setPlayer} onBadgeTap={tapBadge} />
+      {rain && <EmojiRain onDone={() => setRain(false)} emojis={format.brand.rain} />}
+      <Onboarding players={snap.players} format={format} onDone={setPlayer} onBadgeTap={tapBadge} />
     </main>
   );
 }

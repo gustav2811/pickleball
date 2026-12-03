@@ -3,7 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { ReactNode, Suspense, useState, useSyncExternalStore } from "react";
 
-const SCENES = ["join", "who", "new", "lobby", "playing", "accept", "scores", "scores22", "finished", "padel", "padel-accept", "padel-scores"];
+const SCENES = ["join", "who", "new", "lobby", "playing", "accept", "scores", "scores22", "finished", "padel", "padel-accept", "padel-scores", "padel-join", "padel-who", "padel-new"];
 
 const subscribe = (cb: () => void): (() => void) => {
   window.addEventListener("resize", cb);

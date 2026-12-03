@@ -80,8 +80,11 @@ function Stepper({
 
 /**
  * Padel scoring: tap a point for whoever won the rally. The total is fixed (24), so the counter also knows
- * who serves: A1, B1, A2, B2, six rallies each. Kept in localStorage so a refresh mid-match loses nothing.
+ * who serves (A1, B1, A2, B2, six rallies each) and from which side. The rally log is kept in localStorage so
+ * a refresh mid-match loses nothing, and so "Undo" can take back the last tap whichever side it was.
  */
+type Side = "mine" | "theirs";
+
 function PadelCounter({
   match,
   me,
@@ -100,82 +103,95 @@ function PadelCounter({
   onSubmit: (mine: number, theirs: number) => void;
 }): ReactNode {
   const total = format.totalPoints ?? 0;
-  const key = `padel-points-${match.id}`;
-  const [pts, setPts] = useState<{ mine: number; theirs: number }>(() => {
-    if (initial) return initial;
+  const key = `padel-log-${match.id}`;
+  const [log, setLog] = useState<Side[]>(() => {
+    // editing an already-submitted score: rebuild a log with the right totals
+    if (initial) {
+      return [...Array<Side>(initial.mine).fill("mine"), ...Array<Side>(initial.theirs).fill("theirs")].slice(0, total);
+    }
     try {
-      const raw = JSON.parse(localStorage.getItem(key) ?? "null") as { mine?: unknown; theirs?: unknown } | null;
-      if (raw && Number.isInteger(raw.mine) && Number.isInteger(raw.theirs)) {
-        const mine = Math.max(0, Math.min(total, raw.mine as number));
-        return { mine, theirs: Math.max(0, Math.min(total - mine, raw.theirs as number)) };
-      }
+      const raw: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
+      if (Array.isArray(raw) && raw.every((x) => x === "mine" || x === "theirs")) return (raw as Side[]).slice(0, total);
     } catch {
       // storage unavailable or corrupt: start from zero
     }
-    return { mine: 0, theirs: 0 };
+    return [];
   });
   useEffect(() => {
     try {
-      localStorage.setItem(key, JSON.stringify(pts));
+      localStorage.setItem(key, JSON.stringify(log));
     } catch {
       // storage unavailable: counting still works for this session
     }
-  }, [key, pts]);
+  }, [key, log]);
 
-  const played = pts.mine + pts.theirs;
+  // keep the screen on while the match is being counted
+  useEffect(() => {
+    let lock: WakeLockSentinel | null = null;
+    const acquire = async (): Promise<void> => {
+      try {
+        lock = (await navigator.wakeLock?.request("screen")) ?? null;
+      } catch {
+        // not supported or refused: the phone may sleep, nothing else breaks
+      }
+    };
+    const onVisible = (): void => {
+      if (document.visibilityState === "visible") void acquire();
+    };
+    void acquire();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      void lock?.release();
+    };
+  }, []);
+
+  const mine = log.filter((s) => s === "mine").length;
+  const theirs = log.length - mine;
+  const played = log.length;
   const done = played >= total;
   const turn = nextServer(match, played, format);
+  const iServe = turn?.playerId === me.id;
   const order = serveOrder(match);
-  const change = (side: "mine" | "theirs", delta: 1 | -1): void =>
-    setPts((p) => {
-      const next = p[side] + delta;
-      if (next < 0 || (delta > 0 && p.mine + p.theirs >= total)) return p;
-      return { ...p, [side]: next };
-    });
+  const point = (side: Side): void => setLog((l) => (l.length >= total ? l : [...l, side]));
+  const undo = (): void => setLog((l) => l.slice(0, -1));
 
-  const column = (side: "mine" | "theirs", title: string): ReactNode => (
+  const column = (side: Side, title: string, value: number): ReactNode => (
     <div className="flex flex-col items-stretch gap-2">
       <div className="label text-center">{title}</div>
-      <div className="numeral text-center text-[60px] tabular-nums leading-none">{pts[side]}</div>
+      <div className="numeral text-center text-[64px] tabular-nums leading-none">{value}</div>
       <button
-        onClick={() => change(side, 1)}
+        onClick={() => point(side)}
         disabled={done}
         aria-label={`Point to ${title}`}
         className={`pill !min-h-16 !text-4xl !font-light !leading-none ${side === "mine" ? "pill-fill" : ""}`}
       >
         +1
       </button>
-      <button
-        onClick={() => change(side, -1)}
-        disabled={pts[side] === 0}
-        aria-label={`Take a point off ${title}`}
-        className="pill !min-h-10 !text-xl !font-light !leading-none"
-      >
-        −1
-      </button>
     </div>
   );
 
   return (
     <div className="flex flex-1 flex-col justify-between gap-3">
-      <div className="card flex flex-col gap-1 !py-2">
+      <div className="card serve-panel flex flex-col gap-2 !py-3">
         {turn ? (
           <>
-            <div className="flex items-center justify-between gap-2">
-              <span className="flex min-w-0 items-center gap-2">
-                <span className="label">Serving</span>
-                <PlayerChip p={turn.playerId ? byId.get(turn.playerId) : undefined} />
-                {turn.playerId === me.id && <span className="rect-tag">you</span>}
-              </span>
-              <span className="shrink-0 text-lg tabular-nums">
-                {turn.serveNo}/{format.servesPerPlayer}
+            <div className="flex items-end justify-between gap-2">
+              <span className="label">{iServe ? "Your turn" : "Serving now"}</span>
+              <span className="text-base tabular-nums">
+                {turn.serveNo} of {format.servesPerPlayer} · from the {turn.side}
               </span>
             </div>
+            {iServe ? (
+              <div className="disp text-4xl">You serve</div>
+            ) : (
+              <PlayerChip p={turn.playerId ? byId.get(turn.playerId) : undefined} big />
+            )}
             <div className="flex flex-wrap gap-x-3 text-xs">
               {order.map((id, i) => {
                 const p = id ? byId.get(id) : undefined;
                 return (
-                  <span key={i} className={i === turn.slot ? "font-bold underline" : "opacity-60"}>
+                  <span key={i} className={i === turn.slot ? "font-bold underline" : "opacity-70"}>
                     {p ? `${p.avatar} ${p.name}` : "—"}
                   </span>
                 );
@@ -183,15 +199,33 @@ function PadelCounter({
             </div>
           </>
         ) : (
-          <p className="disp text-center text-2xl">All {total} points played</p>
+          <p className="disp py-2 text-center text-2xl">All {total} points played</p>
         )}
       </div>
       <div className="grid grid-cols-2 gap-4">
-        {column("mine", "Us")}
-        {column("theirs", "Them")}
+        {column("mine", "Us", mine)}
+        {column("theirs", "Them", theirs)}
       </div>
-      <Btn disabled={busy || !done} onClick={() => onSubmit(pts.mine, pts.theirs)}>
-        {done ? `Submit ${pts.mine}–${pts.theirs}` : `${total - played} points to go`}
+      <div className="flex items-center gap-3">
+        <div
+          className="h-2 flex-1 border-[1.5px] border-ink"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={total}
+          aria-valuenow={played}
+          aria-label="Points played"
+        >
+          <div className="h-full bg-ink" style={{ width: `${(played / (total || 1)) * 100}%` }} />
+        </div>
+        <span className="label tabular-nums">
+          {played} of {total}
+        </span>
+        <button onClick={undo} disabled={played === 0} className="pill !min-h-10 !w-auto !px-4 !text-lg">
+          Undo
+        </button>
+      </div>
+      <Btn disabled={busy || !done} onClick={() => onSubmit(mine, theirs)}>
+        {done ? `Submit ${mine}–${theirs}` : `${total - played} points to go`}
       </Btn>
     </div>
   );
@@ -413,8 +447,15 @@ export function Play({
             ))}
           </div>
         </Card>
-        <Btn onClick={dink}>🏓 Dink{dinks > 0 ? ` · ${dinks}` : ""}</Btn>
-        {dinks >= 10 && <p className="text-center text-xl">{dinks} dinks. Absolute menace. 🥒</p>}
+        <Btn onClick={dink}>
+          {format.brand.tap.label}
+          {dinks > 0 ? ` · ${dinks}` : ""}
+        </Btn>
+        {dinks >= 10 && (
+          <p className="text-center text-xl">
+            {dinks} {format.brand.tap.unit}. Absolute menace. {format.brand.rain[0]}
+          </p>
+        )}
       </div>
     );
   } else if (state.phase === "finished") {
@@ -506,22 +547,31 @@ export function Play({
 
   return (
     <div className="flex h-dvh flex-col">
-      {rain && <EmojiRain onDone={() => setRain(false)} />}
+      {rain && <EmojiRain onDone={() => setRain(false)} emojis={format.brand.rain} />}
       <div className="flex min-h-0 flex-1 flex-col px-5 pb-3 pt-4">
         {tab === "court" ? (
           court
         ) : (
           <div className="flex min-h-0 flex-1 flex-col gap-3">
             <Topbar title="Scores" tag="live" />
-            <div className="grid grid-cols-2 gap-3">
-              <Btn variant={mode === "players" ? "primary" : "ghost"} className="!min-h-12 !text-lg" onClick={() => setMode("players")}>
-                Players
-              </Btn>
-              <Btn variant={mode === "couples" ? "primary" : "ghost"} className="!min-h-12 !text-lg" onClick={() => setMode("couples")}>
-                Couples
-              </Btn>
-            </div>
-            <Leaderboard standings={standings} players={players} mode={mode} highlightId={me.id} format={format.id} />
+            {/* couples only exist when partners are fixed; padel partners change every round */}
+            {!format.fixedSchedule && (
+              <div className="grid grid-cols-2 gap-3">
+                <Btn variant={mode === "players" ? "primary" : "ghost"} className="!min-h-12 !text-lg" onClick={() => setMode("players")}>
+                  Players
+                </Btn>
+                <Btn variant={mode === "couples" ? "primary" : "ghost"} className="!min-h-12 !text-lg" onClick={() => setMode("couples")}>
+                  Couples
+                </Btn>
+              </div>
+            )}
+            <Leaderboard
+              standings={standings}
+              players={players}
+              mode={format.fixedSchedule ? "players" : mode}
+              highlightId={me.id}
+              format={format.id}
+            />
             <div className="flex justify-between text-sm underline opacity-70">
               <button onClick={onLeave}>Not {me.name}? Switch player</button>
               <Link href="/admin">Admin</Link>

@@ -15,6 +15,22 @@ export interface FormatConfig {
   servesPerPlayer: number | null;
   /** all rounds are drawn up front (padel) instead of one at a time from the standings (pickleball) */
   fixedSchedule: boolean;
+  /** words, icons and colours that make the app feel like this sport (the palette itself lives in globals.css) */
+  brand: {
+    /** browser tab title */
+    title: string;
+    badge: string;
+    /** small line next to the badge on the join screen */
+    edition: string;
+    /** the big two-line heading on the join screen */
+    heading: [string, string];
+    blurb: string;
+    rain: string[];
+    /** lobby easter egg button and what its count is called */
+    tap: { label: string; unit: string };
+    /** matches --paper for this format; used for the phone's browser chrome */
+    themeColor: string;
+  };
 }
 
 export const FORMATS: Record<FormatId, FormatConfig> = {
@@ -25,6 +41,16 @@ export const FORMATS: Record<FormatId, FormatConfig> = {
     totalPoints: null,
     servesPerPlayer: null,
     fixedSchedule: false,
+    brand: {
+      title: "Gustav's Pickle Party",
+      badge: "🏓",
+      edition: "birthday edition",
+      heading: ["Pickle", "Party"],
+      blurb: "Gustav's americano at Northcliff Eagles. Six rounds, one very big hour.",
+      rain: ["🏓", "🎂", "🥒", "🎉", "🦅", "🥳"],
+      tap: { label: "🏓 Dink", unit: "dinks" },
+      themeColor: "#FAF1E2",
+    },
   },
   padel: {
     id: "padel",
@@ -33,6 +59,16 @@ export const FORMATS: Record<FormatId, FormatConfig> = {
     totalPoints: 24,
     servesPerPlayer: 6,
     fixedSchedule: true,
+    brand: {
+      title: "Padel Night",
+      badge: "🎾",
+      edition: "individual leaderboard",
+      heading: ["Padel", "Night"],
+      blurb: "New partner every round, 24 points a match, no clock. Your score is every point your team wins.",
+      rain: ["🎾", "🏆", "🎉", "🥳", "💥", "🔥"],
+      tap: { label: "🎾 Smash", unit: "smashes" },
+      themeColor: "#EEF3F9",
+    },
   },
 };
 
@@ -54,6 +90,8 @@ export interface ServeTurn {
   playerId: string | null;
   /** 1-based serve within that player's run, e.g. 3 means "3rd of 6" */
   serveNo: number;
+  /** padel serves alternate sides every point: a player's run starts on the right */
+  side: "right" | "left";
 }
 
 /** Who serves the next rally, given how many rallies have been played. null once the match is complete. */
@@ -61,7 +99,8 @@ export function nextServer(m: Pick<Match, "a1" | "a2" | "b1" | "b2">, played: nu
   const { servesPerPlayer, totalPoints } = format;
   if (!servesPerPlayer || !totalPoints || played >= totalPoints) return null;
   const slot = Math.floor(played / servesPerPlayer) % 4;
-  return { slot, playerId: serveOrder(m)[slot], serveNo: (played % servesPerPlayer) + 1 };
+  const serveNo = (played % servesPerPlayer) + 1;
+  return { slot, playerId: serveOrder(m)[slot], serveNo, side: serveNo % 2 === 1 ? "right" : "left" };
 }
 
 /** Rounds after which every player has partnered every other exactly once (everyone plays each round). */

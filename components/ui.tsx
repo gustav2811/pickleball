@@ -139,7 +139,8 @@ export function Leaderboard({
   }
   if (rows.length === 0) return <p className="py-6 text-center text-xl">Nothing here yet.</p>;
 
-  if (rows.length > 7) {
+  // 8 padel players still fit one roomy column; beyond that (or 7 pickleball players) go two-up
+  if (rows.length > (padel ? 8 : 7)) {
     const perCol = Math.ceil(rows.length / 2);
     return (
       <div className="flex min-h-0 flex-1 flex-col">

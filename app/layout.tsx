@@ -30,7 +30,15 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }): React.ReactNode {
   return (
-    <html lang="en" className={`${bricolage.variable} ${fraunces.variable}`}>
+    <html lang="en" className={`${bricolage.variable} ${fraunces.variable}`} suppressHydrationWarning>
+      <head>
+        {/* apply the remembered format's palette before first paint so there is no flash of the other theme */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `try{var f=localStorage.getItem("americano-format");if(f==="padel"||f==="pickleball")document.documentElement.dataset.format=f}catch(e){}`,
+          }}
+        />
+      </head>
       <body className="mx-auto h-dvh max-w-md overflow-hidden">{children}</body>
     </html>
   );

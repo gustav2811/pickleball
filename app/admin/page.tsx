@@ -189,6 +189,7 @@ function AdminPanel({ password, onLogout }: { password: string; onLogout: () => 
             onChange={(e) => {
               setFormat(e.target.value as FormatId);
               setRounds(null);
+              void send("set_format", { format: e.target.value });
             }}
           >
             {Object.values(FORMATS).map((f) => (

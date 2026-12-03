@@ -1,7 +1,23 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Snapshot } from "./types";
+import { FORMATS, formatOf } from "./format";
+import { FormatId, Snapshot } from "./types";
+
+export const FORMAT_STORAGE_KEY = "americano-format";
+
+/** Switch the whole app to a format's look: palette (via data-format), tab title and the phone's browser bar. */
+export function applyFormatTheme(id: FormatId): void {
+  const root = document.documentElement;
+  if (root.dataset.format !== id) root.dataset.format = id;
+  document.title = FORMATS[id].brand.title;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", FORMATS[id].brand.themeColor);
+  try {
+    localStorage.setItem(FORMAT_STORAGE_KEY, id);
+  } catch {
+    // storage unavailable: the theme just flashes on the next visit
+  }
+}
 
 export async function api<T = { ok: true }>(path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
@@ -41,6 +57,11 @@ export function useSnapshot(intervalMs = 3000): SnapshotHook {
       setError(e instanceof Error ? e.message : "Offline");
     }
   }, []);
+
+  const formatId = snap ? formatOf(snap.state).id : null;
+  useEffect(() => {
+    if (formatId) applyFormatTheme(formatId);
+  }, [formatId]);
 
   useEffect(() => {
     const first = setTimeout(() => void refresh(), 0);

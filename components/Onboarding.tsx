@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ReactNode, useState } from "react";
 import { api } from "@/lib/client";
+import { FormatConfig } from "@/lib/format";
 import { AVATARS, Player } from "@/lib/types";
 import { Btn, ErrorBar } from "./ui";
 
@@ -10,11 +11,13 @@ export type Step = "code" | "who" | "new";
 
 export function Onboarding({
   players,
+  format,
   onDone,
   onBadgeTap,
   initialStep = "code",
 }: {
   players: Player[];
+  format: FormatConfig;
   onDone: (playerId: string) => void;
   onBadgeTap: () => void;
   initialStep?: Step;
@@ -49,7 +52,7 @@ export function Onboarding({
         code,
         name,
         avatar,
-        partnerId: partnerId === "" ? null : partnerId,
+        partnerId: format.fixedSchedule || partnerId === "" ? null : partnerId,
       });
       onDone(res.player.id);
     } catch (e) {
@@ -61,7 +64,7 @@ export function Onboarding({
 
   const badge = (
     <button onClick={onBadgeTap} className="badge active:scale-90">
-      🏓
+      {format.brand.badge}
     </button>
   );
 
@@ -71,15 +74,15 @@ export function Onboarding({
         <header className="flex flex-col gap-4 pt-2">
           <div className="flex items-center gap-3">
             {badge}
-            <span className="text-xl">birthday edition</span>
+            <span className="text-xl">{format.brand.edition}</span>
           </div>
           <h1 className="disp text-[84px]">
-            Pickle
+            {format.brand.heading[0]}
             <br />
-            Party
+            {format.brand.heading[1]}
           </h1>
           <div className="rule-soft" />
-          <p className="text-lg">Gustav&apos;s americano at Northcliff Eagles. Six rounds, one very big hour.</p>
+          <p className="text-lg">{format.brand.blurb}</p>
         </header>
         <div className="flex flex-col gap-3 pb-2">
           <div className="label">Enter the 4-digit code</div>
@@ -111,7 +114,7 @@ export function Onboarding({
   const header = (
     <div className="rule flex items-center gap-3 pb-3">
       {badge}
-      <span className="disp text-3xl">Pickle Party</span>
+      <span className="disp text-3xl">{format.brand.heading.join(" ")}</span>
     </div>
   );
 
@@ -171,18 +174,20 @@ export function Onboarding({
           ))}
         </div>
       </div>
-      <div className="flex flex-col gap-1">
-        <div className="label">Partner (optional)</div>
-        <select value={partnerId} onChange={(e) => setPartnerId(e.target.value)} className="field !text-xl">
-          <option value="">🎲 Surprise me</option>
-          {available.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.avatar} {p.name}
-            </option>
-          ))}
-        </select>
-        <p className="text-sm opacity-80">A partner stays with you all rounds. Otherwise we shuffle.</p>
-      </div>
+      {!format.fixedSchedule && (
+        <div className="flex flex-col gap-1">
+          <div className="label">Partner (optional)</div>
+          <select value={partnerId} onChange={(e) => setPartnerId(e.target.value)} className="field !text-xl">
+            <option value="">🎲 Surprise me</option>
+            {available.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.avatar} {p.name}
+              </option>
+            ))}
+          </select>
+          <p className="text-sm opacity-80">A partner stays with you all rounds. Otherwise we shuffle.</p>
+        </div>
+      )}
       <div className="mt-auto flex flex-col gap-2">
         <ErrorBar message={error} />
         <Btn disabled={busy || name.trim() === ""} onClick={() => void join()}>

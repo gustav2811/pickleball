@@ -26,6 +26,13 @@ export function POST(req: Request): Promise<Response> {
     switch (action) {
       case "check":
         break;
+      case "set_format": {
+        // saved straight away in the lobby so players who join early already see the right theme and rules
+        if (!isFormatId(body.format)) throw new HttpError(400, "Pick a format");
+        const saved = await sql`update tournament set format = ${body.format} where id = 1 and phase = 'lobby' returning id`;
+        if (saved.length === 0) throw new HttpError(400, "The format is locked once the tournament has started");
+        break;
+      }
       case "start": {
         if (!isFormatId(body.format)) throw new HttpError(400, "Pick a format");
         await saveCourtNames(sql, body.courtNames);
