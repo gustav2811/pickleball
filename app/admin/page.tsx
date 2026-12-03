@@ -255,8 +255,31 @@ function AdminPanel({ password, onLogout }: { password: string; onLogout: () => 
             <Btn variant="ghost" onClick={() => confirmThen("Skip to next round even if scores are missing?", () => send("force_next"))}>
               Force next round
             </Btn>
-            <Btn variant="ghost" onClick={() => confirmThen("End the tournament now?", () => send("finish"))}>
-              End tournament
+            {state.total_rounds > state.current_round && (
+              <Btn
+                variant="ghost"
+                onClick={() =>
+                  confirmThen(
+                    `Make round ${state.current_round} the last one? The tournament finishes once its scores are in, and later rounds are dropped.`,
+                    () => send("settings", { totalRounds: state.current_round, courts: state.courts }),
+                  )
+                }
+              >
+                Make this the last round
+              </Btn>
+            )}
+            <Btn
+              variant="ghost"
+              onClick={() =>
+                confirmThen(
+                  pending.length > 0
+                    ? `End the tournament now? ${pending.length} match(es) in this round have no confirmed score, so those players will have one game fewer. Use "Make this the last round" to finish fairly.`
+                    : "End the tournament now?",
+                  () => send("finish"),
+                )
+              }
+            >
+              End tournament now
             </Btn>
           </>
         )}
