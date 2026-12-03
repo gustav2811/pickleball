@@ -1,7 +1,8 @@
 import { Sql, sql as pooledSql } from "./db";
+import { FormatConfig, formatOf } from "./format";
+import { generatePadelSchedule } from "./padel";
 import { generateRound } from "./pairing";
 import { AVATARS, Match, NewMatch, Player, Snapshot, TournamentState } from "./types";
-
 export type { Sql };
 
 export function env(name: string): string {
@@ -67,17 +68,61 @@ export const insertMatchQueries = (sql: Sql, rows: NewMatch[]) =>
           values (${r.round}, ${r.court}, ${r.a1}, ${r.a2}, ${r.b1}, ${r.b2}, ${r.is_fun})`,
   );
 
-export async function startTournament(sql: Sql, totalRounds: number, courts: number): Promise<void> {
+export async function startTournament(
+  sql: Sql,
+  totalRounds: number,
+  courts: number,
+  format: FormatConfig,
+): Promise<void> {
   const snap = await loadSnapshot(sql);
   if (snap.state.phase !== "lobby") throw new HttpError(400, "Already started");
-  const rows = generateRound(snap.players, [], courts, 1);
-  await sql.transaction([
-    ...insertMatchQueries(sql, rows),
-    sql`update tournament
-        set phase = 'playing', current_round = 1, total_rounds = ${totalRounds},
-            courts = ${courts}, round_started_at = now()
-        where id = 1`,
-  ]);
+  // fixed-schedule formats draw every round now; others draw round 1 and the rest as scores come in
+  const rows = format.fixedSchedule
+    ? generatePadelSchedule(snap.players, [], courts, 1, totalRounds)
+    : generateRound(snap.players, [], courts, 1);
+  try {
+    await sql.transaction([
+      ...insertMatchQueries(sql, rows),
+      sql`update tournament
+          set phase = 'playing', current_round = 1, total_rounds = ${totalRounds},
+              courts = ${courts}, format = ${format.id}, round_started_at = now()
+          where id = 1`,
+    ]);
+  } catch (err) {
+    if (/format/.test(err instanceof Error ? err.message : "")) {
+      throw new HttpError(500, "Run `npm run db:schema` first (format column missing)");
+    }
+    throw err;
+  }
+}
+
+/** Re-draw every round from `fromRound` onwards (fixed-schedule formats). Earlier rounds count as played. */
+export async function rebuildSchedule(sql: Sql, fromRound: number): Promise<void> {
+  const snap = await loadSnapshot(sql);
+  if (snap.state.phase !== "playing") throw new HttpError(400, "Not playing");
+  const history = snap.matches.filter((m) => m.round < fromRound);
+  const rows = generatePadelSchedule(snap.players, history, snap.state.courts, fromRound, snap.state.total_rounds);
+  await sql.transaction([sql`delete from matches where round >= ${fromRound}`, ...insertMatchQueries(sql, rows)]);
+}
+
+/**
+ * Bring a fixed schedule in line with changed rounds/courts, touching as little as possible:
+ * more courts or fewer courts re-draws the rounds still to come; fewer rounds just drops the tail;
+ * more rounds only draws the extra ones.
+ */
+export async function syncScheduleToSettings(sql: Sql, before: TournamentState): Promise<void> {
+  const snap = await loadSnapshot(sql);
+  const { total_rounds: total, courts, current_round: current } = snap.state;
+  if (snap.state.phase !== "playing") return;
+  if (courts !== before.courts) {
+    await rebuildSchedule(sql, current + 1);
+  } else if (total < before.total_rounds) {
+    await sql`delete from matches where round > ${total}`;
+  } else if (total > before.total_rounds) {
+    const history = snap.matches.filter((m) => m.round <= before.total_rounds);
+    const rows = generatePadelSchedule(snap.players, history, courts, before.total_rounds + 1, total);
+    await sql.transaction(insertMatchQueries(sql, rows));
+  }
 }
 
 /** Re-roll the current round (wipes its scores). */
@@ -85,6 +130,12 @@ export async function regenerateCurrentRound(sql: Sql): Promise<void> {
   const snap = await loadSnapshot(sql);
   if (snap.state.phase !== "playing") throw new HttpError(400, "Not playing");
   const round = snap.state.current_round;
+  if (formatOf(snap.state).fixedSchedule) {
+    // a single round can't be swapped without breaking the rotation: re-draw this and all later rounds
+    await rebuildSchedule(sql, round);
+    await sql`update tournament set round_started_at = now() where id = 1`;
+    return;
+  }
   const history = snap.matches.filter((m) => m.round < round);
   const rows = generateRound(snap.players, history, snap.state.courts, round);
   await sql.transaction([
@@ -108,14 +159,15 @@ export async function advanceIfDone(sql: Sql, force = false): Promise<void> {
   }
 
   const next = state.current_round + 1;
-  const rows = generateRound(snap.players, snap.matches, state.courts, next);
+  // fixed-schedule formats already have the next round in the table
+  const rows = formatOf(state).fixedSchedule ? [] : generateRound(snap.players, snap.matches, state.courts, next);
   // claim the round first so two simultaneous confirms can't both generate it
   const claim = await sql`
     update tournament set current_round = ${next}, round_started_at = now()
     where id = 1 and current_round = ${state.current_round}
     returning id`;
   if (claim.length === 0) return;
-  await sql.transaction(insertMatchQueries(sql, rows));
+  if (rows.length > 0) await sql.transaction(insertMatchQueries(sql, rows));
 }
 
 /** Insert a player, optionally pairing them with an unpaired partner. Late joiners are picked up by the next round. */

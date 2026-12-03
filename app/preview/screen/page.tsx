@@ -38,13 +38,27 @@ const Now = (): number => Date.now();
 
 function Screen(): ReactNode {
   const s = useSearchParams().get("s") ?? "playing";
+  const padel = s.startsWith("padel");
   const big = s.endsWith("22");
   const players = mkPlayers(big ? 22 : 8);
   const hist = history(big ? 22 : 8);
   const cur: Match[] = [m(1, ["p0", "p4", "p2", "p6"]), m(2, ["p1", "p5", "p3", "p7"])];
   const accept = [m(1, ["p0", "p4", "p2", "p6"], { score_a: 11, score_b: 0, status: "proposed", submitted_by: "p2" })];
   const phase = s === "lobby" || s === "lobby22" ? "lobby" : s === "finished" ? "finished" : "playing";
-  const matches = s === "accept" ? [...hist, ...accept] : s === "lobby" || s === "lobby22" ? [] : [...hist, ...(phase === "finished" ? [] : cur)];
+  let matches =
+    s === "accept" ? [...hist, ...accept] : s === "lobby" || s === "lobby22" ? [] : [...hist, ...(phase === "finished" ? [] : cur)];
+  if (padel) {
+    // round 1 played (24 points each), round 2 live, round 3 already drawn
+    const done = (round: number, ids: string[], a: number, court: number): Match =>
+      m(court, ids, { round, score_a: a, score_b: 24 - a, status: "confirmed" });
+    const r1 = [done(1, ["p0", "p1", "p2", "p3"], 15, 1), done(1, ["p4", "p5", "p6", "p7"], 9, 2)];
+    const r3 = [m(1, ["p0", "p2", "p4", "p6"], { round: 3 }), m(2, ["p1", "p3", "p5", "p7"], { round: 3 })];
+    const r2 =
+      s === "padel-accept"
+        ? [m(1, ["p0", "p4", "p2", "p6"], { score_a: 14, score_b: 10, status: "proposed", submitted_by: "p2" }), cur[1]]
+        : cur;
+    matches = [...r1, ...r2, ...r3];
+  }
 
   if (["join", "who", "new"].includes(s)) {
     const step: Step = s === "join" ? "code" : s === "who" ? "who" : "new";
@@ -58,9 +72,10 @@ function Screen(): ReactNode {
   const snap: Snapshot = {
     state: {
       id: 1,
+      format: padel ? "padel" : "pickleball",
       phase,
       current_round: 2,
-      total_rounds: 6,
+      total_rounds: padel ? 7 : 6,
       courts: 6,
       round_started_at: new Date(Now() - 200_000).toISOString(),
     },
@@ -75,7 +90,7 @@ function Screen(): ReactNode {
       me={players[0]}
       refresh={async () => undefined}
       onLeave={() => undefined}
-      initialTab={s.startsWith("scores") ? "scores" : "court"}
+      initialTab={s.startsWith("scores") || s === "padel-scores" ? "scores" : "court"}
     />
   );
 }

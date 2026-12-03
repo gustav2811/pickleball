@@ -1,6 +1,6 @@
-import { Match, Player, Standing, matchPlayers } from "./types";
+import { FormatId, Match, Player, Standing, matchPlayers } from "./types";
 
-export function computeStandings(players: Player[], matches: Match[]): Standing[] {
+export function computeStandings(players: Player[], matches: Match[], format: FormatId = "pickleball"): Standing[] {
   const table = new Map<string, Standing>();
   for (const p of players) {
     table.set(p.id, { playerId: p.id, wins: 0, losses: 0, ties: 0, pf: 0, pa: 0, diff: 0, played: 0 });
@@ -27,9 +27,11 @@ export function computeStandings(players: Player[], matches: Match[]): Standing[
     }
   }
 
-  return [...table.values()].sort(
-    (x, y) => y.wins - x.wins || y.diff - x.diff || y.pf - x.pf,
-  );
+  // padel: individual leaderboard is total points scored, wins break ties.
+  // pickleball: most wins, then point difference.
+  const byPoints = (x: Standing, y: Standing): number => y.pf - x.pf || y.wins - x.wins || y.diff - x.diff;
+  const byWins = (x: Standing, y: Standing): number => y.wins - x.wins || y.diff - x.diff || y.pf - x.pf;
+  return [...table.values()].sort(format === "padel" ? byPoints : byWins);
 }
 
 /** Rank index per player; players tied on wins and diff share a rank. */

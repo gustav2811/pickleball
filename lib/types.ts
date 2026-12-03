@@ -28,8 +28,13 @@ export type NewMatch = Pick<Match, "round" | "court" | "a1" | "a2" | "b1" | "b2"
 
 export type Phase = "lobby" | "playing" | "finished";
 
+/** Which tournament rules are in play. See lib/format.ts. */
+export type FormatId = "pickleball" | "padel";
+
 export interface TournamentState {
   id: 1;
+  /** may be missing before the migration runs; treated as "pickleball" */
+  format?: FormatId;
   phase: Phase;
   current_round: number;
   total_rounds: number;

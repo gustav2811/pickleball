@@ -1,7 +1,7 @@
 "use client";
 
 import { ButtonHTMLAttributes, ReactNode, useEffect, useState } from "react";
-import { Player, Standing } from "@/lib/types";
+import { FormatId, Player, Standing } from "@/lib/types";
 
 type Variant = "primary" | "dark" | "ghost" | "danger";
 
@@ -85,13 +85,21 @@ export function Leaderboard({
   players,
   mode,
   highlightId,
+  format = "pickleball",
 }: {
   standings: Standing[];
   players: Player[];
   mode: "players" | "couples";
   highlightId?: string;
+  format?: FormatId;
 }): ReactNode {
   const byId = new Map(players.map((p) => [p.id, p]));
+  // padel ranks on points scored, wins break ties; pickleball ranks on wins, then point difference
+  const padel = format === "padel";
+  const signed = (n: number): string => (n > 0 ? `+${n}` : String(n));
+  const big = (s: Standing): string => String(padel ? s.pf : s.wins);
+  const small = (s: Standing): string => (padel ? `${s.wins}W` : `${signed(s.diff)} pts`);
+  const bigHead = padel ? "Pts" : "Wins";
   const rows: Array<{ key: string; label: ReactNode; short: string; s: Standing; mine: boolean }> = [];
   const used = new Set<string>();
   for (const s of standings) {
@@ -137,7 +145,7 @@ export function Leaderboard({
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="rule flex justify-between pb-1 text-xs uppercase tracking-[0.16em]">
           <span>No. / {mode === "couples" ? "Couple" : "Player"}</span>
-          <span>Wins</span>
+          <span>{bigHead}</span>
         </div>
         <div
           className="grid min-h-0 flex-1 grid-flow-col gap-x-4"
@@ -153,11 +161,9 @@ export function Leaderboard({
               <span className="w-5 text-xs">{i === 0 ? "★" : String(i + 1).padStart(2, "0")}</span>
               <span className="min-w-0 flex-1 leading-tight">
                 <span className="disp block truncate text-sm">{r.short}</span>
-                <span className="block text-[11px] leading-none opacity-80">
-                  {r.s.diff > 0 ? `+${r.s.diff}` : r.s.diff} pts
-                </span>
+                <span className="block text-[11px] leading-none opacity-80">{small(r.s)}</span>
               </span>
-              <span className="disp text-xl">{r.s.wins}</span>
+              <span className="disp text-xl">{big(r.s)}</span>
             </div>
           ))}
         </div>
@@ -170,8 +176,8 @@ export function Leaderboard({
       <div className="rule grid grid-cols-[2.2rem_1fr_3rem_3.6rem] pb-2 text-sm uppercase tracking-[0.16em]">
         <span>No.</span>
         <span>{mode === "couples" ? "Couple" : "Player"}</span>
-        <span className="text-right">Win</span>
-        <span className="text-right">+/−</span>
+        <span className="text-right">{padel ? "Pts" : "Win"}</span>
+        <span className="text-right">{padel ? "Win" : "+/−"}</span>
       </div>
       {rows.map((r, i) => (
         <div
@@ -182,8 +188,8 @@ export function Leaderboard({
         >
           <span className="text-lg">{i === 0 ? "★" : String(i + 1).padStart(2, "0")}</span>
           <span className="truncate">{r.label}</span>
-          <span className="disp text-right text-3xl">{r.s.wins}</span>
-          <span className="text-right text-lg">{r.s.diff > 0 ? `+${r.s.diff}` : r.s.diff}</span>
+          <span className="disp text-right text-3xl">{big(r.s)}</span>
+          <span className="text-right text-lg">{padel ? r.s.wins : signed(r.s.diff)}</span>
         </div>
       ))}
     </div>

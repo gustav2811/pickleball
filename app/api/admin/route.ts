@@ -1,3 +1,4 @@
+import { FORMATS, formatOf, isFormatId } from "@/lib/format";
 import { handle, int, readBody, str } from "@/lib/route";
 import { normalizeCourtNames } from "@/lib/types";
 import {
@@ -6,9 +7,11 @@ import {
   advanceIfDone,
   createPlayer,
   db,
+  loadSnapshot,
   regenerateCurrentRound,
   requireAdmin,
   startTournament,
+  syncScheduleToSettings,
 } from "@/lib/server";
 
 const nullableId = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
@@ -23,17 +26,25 @@ export function POST(req: Request): Promise<Response> {
     switch (action) {
       case "check":
         break;
-      case "start":
+      case "start": {
+        if (!isFormatId(body.format)) throw new HttpError(400, "Pick a format");
         await saveCourtNames(sql, body.courtNames);
-        await startTournament(sql, int(body.totalRounds, "rounds", 1, 12), int(body.courts, "courts", 1, 12));
+        await startTournament(sql, int(body.totalRounds, "rounds", 1, 30), int(body.courts, "courts", 1, 12), FORMATS[body.format]);
         break;
-      case "settings":
+      }
+      case "settings": {
         await saveCourtNames(sql, body.courtNames);
+        const before = await loadSnapshot(sql);
         await sql`update tournament
-                  set total_rounds = ${int(body.totalRounds, "rounds", 1, 12)},
+                  set total_rounds = ${int(body.totalRounds, "rounds", 1, 30)},
                       courts = ${int(body.courts, "courts", 1, 12)}
                   where id = 1`;
+        // fixed schedules are drawn up front, so the matches have to follow the new rounds/courts
+        if (before.state.phase === "playing" && formatOf(before.state).fixedSchedule) {
+          await syncScheduleToSettings(sql, before.state);
+        }
         break;
+      }
       case "regen":
         await regenerateCurrentRound(sql);
         break;

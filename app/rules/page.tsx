@@ -1,6 +1,10 @@
+"use client";
+
 import Link from "next/link";
 import { ReactNode } from "react";
 import { Card } from "@/components/ui";
+import { useSnapshot } from "@/lib/client";
+import { FORMATS, FormatConfig, formatOf } from "@/lib/format";
 
 function CourtDiagram(): ReactNode {
   return (
@@ -79,7 +83,90 @@ function Section({ title, children }: { title: string; children: ReactNode }): R
   );
 }
 
+function PadelRules({ format }: { format: FormatConfig }): ReactNode {
+  const total = format.totalPoints ?? 24;
+  const run = format.servesPerPlayer ?? 6;
+  return (
+    <>
+      <Card className="flex flex-col gap-2">
+        <p className="label">The 30-second version</p>
+        <ul className="list-disc space-y-1 pl-5 text-xl">
+          <li>Doubles on a glass-walled court. New partner every round.</li>
+          <li>Every rally is one point. Each match is {total} points in total.</li>
+          <li>Your personal score is the points your team won, added up over all rounds.</li>
+          <li>No timer: a round ends when the {total} points are played.</li>
+        </ul>
+      </Card>
+
+      <Section title="Today's format">
+        <Step n={1} title={`${total} points, then stop`}>
+          Count every rally as one point, whoever served. When both teams&apos; scores add up to {total}, the match is over. A 15–9
+          win and a 9–15 loss both happen, a draw at {total / 2}–{total / 2} is possible too.
+        </Step>
+        <Step n={2} title="Enter the score">
+          The app counts the points for you on one phone per court. Tap +1 for the team that won the rally. When it hits {total} one
+          of you submits, and someone on the other team taps accept.
+        </Step>
+        <Step n={3} title="Next round">
+          The whole schedule is drawn up front, so you can see who you partner next. You get a new partner every round, and with a
+          full set of rounds everyone partners everyone once.
+        </Step>
+        <p className="text-lg">
+          The leaderboard is individual: total points scored. Ties are settled by number of wins.
+        </p>
+      </Section>
+
+      <Section title="Who serves">
+        <p className="text-lg">
+          Each of the four players serves {run} rallies in a row, then the serve moves on. The order on a court is:
+        </p>
+        <ol className="list-decimal space-y-1 pl-5 text-xl">
+          <li>Team A, first player</li>
+          <li>Team B, first player</li>
+          <li>Team A, second player</li>
+          <li>Team B, second player</li>
+        </ol>
+        <p className="text-lg">
+          Points 1–{run} are the first server, {run + 1}–{run * 2} the second, and so on. The serve changes after {run} rallies
+          whoever wins them. The app shows who is up.
+        </p>
+      </Section>
+
+      <Section title="Serving">
+        <ul className="list-disc space-y-2 pl-5 text-lg">
+          <li>Underhand, hit below the waist, after letting the ball bounce once behind the service line.</li>
+          <li>Serve diagonally into the opposite service box. Alternate right and left side after every point.</li>
+          <li>A serve that hits the net and lands in is a let: serve again.</li>
+          <li>Miss the box or hit the net and out: that is a fault. A second fault gives the point to the other team.</li>
+          <li>The receiver lets the serve bounce, then plays it. It may hit the glass after bouncing.</li>
+        </ul>
+      </Section>
+
+      <Section title="Rallies and walls">
+        <ul className="list-disc space-y-2 pl-5 text-lg">
+          <li>The ball may bounce once on your side before you hit it, and you can play it off your own back glass or fence.</li>
+          <li>After your shot it must bounce on the other side first. Hitting the wall or fence on their side before that is out.</li>
+          <li>Volleys are fine anywhere, no kitchen. Don&apos;t touch the net.</li>
+          <li>You lose the rally if the ball bounces twice on your side, hits you, or you hit it twice.</li>
+        </ul>
+      </Section>
+
+      <Section title="Good manners">
+        <ul className="list-disc space-y-2 pl-5 text-lg">
+          <li>Call the score out loud before every serve.</li>
+          <li>Unsure if it was in? Give your opponents the call.</li>
+          <li>Swap sides when the scores add up to {total / 2}.</li>
+          <li>Tap rackets at the end.</li>
+        </ul>
+      </Section>
+    </>
+  );
+}
+
 export default function RulesPage(): ReactNode {
+  const { snap, error } = useSnapshot(15000);
+  // until we know the format there is nothing correct to show; if the state can't load, fall back to pickleball
+  const format = snap ? formatOf(snap.state) : error ? FORMATS.pickleball : null;
   return (
     <div className="flex h-dvh flex-col gap-6 overflow-y-auto p-5 pb-16">
       <div className="flex items-center justify-between">
@@ -91,6 +178,20 @@ export default function RulesPage(): ReactNode {
 
       <h1 className="disp text-6xl">How to play</h1>
 
+      {format === null ? (
+        <p className="text-xl">Loading…</p>
+      ) : format.id === "padel" ? (
+        <PadelRules format={format} />
+      ) : (
+        <PickleballRules />
+      )}
+    </div>
+  );
+}
+
+function PickleballRules(): ReactNode {
+  return (
+    <>
       <Card className="flex flex-col gap-2">
         <p className="label">The 30-second version</p>
         <ul className="list-disc space-y-1 pl-5 text-xl">
@@ -191,6 +292,6 @@ export default function RulesPage(): ReactNode {
           usapickleball.org
         </a>
       </p>
-    </div>
+    </>
   );
 }

@@ -4,8 +4,9 @@ import Link from "next/link";
 import { ReactNode, useState, useSyncExternalStore } from "react";
 import { Btn, Card, ErrorBar, Leaderboard } from "@/components/ui";
 import { api, useSnapshot } from "@/lib/client";
+import { FORMATS, formatOf, recommendedRounds } from "@/lib/format";
 import { computeStandings } from "@/lib/standings";
-import { AVATARS, Match, Player, courtLabel } from "@/lib/types";
+import { AVATARS, FormatId, Match, Player, courtLabel } from "@/lib/types";
 
 const PW_KEY = "americano-admin-pw";
 
@@ -97,6 +98,7 @@ function AdminPanel({ password, onLogout }: { password: string; onLogout: () => 
   const { snap, refresh } = useSnapshot(3000);
   const [error, setError] = useState<string | null>(null);
   // null = untouched: show what is saved, so "Update" never overwrites with stale defaults
+  const [formatInput, setFormat] = useState<FormatId | null>(null);
   const [roundsInput, setRounds] = useState<string | null>(null);
   const [courtsInput, setCourts] = useState<string | null>(null);
   const [namesInput, setNames] = useState<string | null>(null);
@@ -123,13 +125,17 @@ function AdminPanel({ password, onLogout }: { password: string; onLogout: () => 
 
   if (!snap) return <p className="p-6 text-xl">Loading…</p>;
   const { state, players, matches } = snap;
-  const rounds = roundsInput ?? String(state.total_rounds);
+  const active = players.filter((p) => p.active);
+  const lobby = state.phase === "lobby";
+  // before the start the picker decides; after it the saved format is fixed
+  const format = FORMATS[(lobby ? formatInput : null) ?? formatOf(state).id];
+  const suggestedRounds = recommendedRounds(active.length, format);
+  const rounds = roundsInput ?? String(lobby && suggestedRounds ? suggestedRounds : state.total_rounds);
   const courts = courtsInput ?? String(state.courts);
   const courtNames = namesInput ?? (state.court_names ?? "").split(",").join(", ");
   const round = viewRound ?? state.current_round;
   const roundMatches = matches.filter((m) => m.round === round);
-  const standings = computeStandings(players, matches);
-  const active = players.filter((p) => p.active);
+  const standings = computeStandings(players, matches, format.id);
   const pending =
     state.phase === "playing"
       ? matches.filter((m) => m.round === state.current_round && !m.is_fun && m.status !== "confirmed")
@@ -174,6 +180,33 @@ function AdminPanel({ password, onLogout }: { password: string; onLogout: () => 
         <p className="label !text-sm">
           {state.phase} · round {state.current_round}/{state.total_rounds} · {active.length} players
         </p>
+        <label className="label flex flex-col gap-1">
+          Format
+          <select
+            className={inputCls}
+            value={format.id}
+            disabled={!lobby}
+            onChange={(e) => {
+              setFormat(e.target.value as FormatId);
+              setRounds(null);
+            }}
+          >
+            {Object.values(FORMATS).map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {format.fixedSchedule && (
+          <p className="text-sm">
+            {format.totalPoints} points per match, each player serves {format.servesPerPlayer} in a row, no timer. All rounds are drawn
+            at the start.
+            {suggestedRounds
+              ? ` ${suggestedRounds} rounds = everyone partners everyone once.`
+              : " With this many players some sit out each round."}
+          </p>
+        )}
         <div className="grid grid-cols-2 gap-2">
           <label className="label flex flex-col gap-1">
             Rounds
@@ -195,7 +228,7 @@ function AdminPanel({ password, onLogout }: { password: string; onLogout: () => 
         </label>
         <p className="text-sm">Shown as &quot;Court 21&quot;. Blank = 1, 2, 3… Takes effect immediately on all phones.</p>
         {state.phase === "lobby" && (
-          <Btn onClick={() => void send("start", { totalRounds: Number(rounds), courts: Number(courts), courtNames })}>
+          <Btn onClick={() => void send("start", { format: format.id, totalRounds: Number(rounds), courts: Number(courts), courtNames })}>
             Start tournament
           </Btn>
         )}
@@ -206,8 +239,18 @@ function AdminPanel({ password, onLogout }: { password: string; onLogout: () => 
         )}
         {state.phase === "playing" && (
           <>
-            <Btn variant="ghost" onClick={() => confirmThen("Re-roll this round? Scores in it are lost.", () => send("regen"))}>
-              Re-roll this round
+            <Btn
+              variant="ghost"
+              onClick={() =>
+                confirmThen(
+                  format.fixedSchedule
+                    ? "Re-draw this round and every round after it? Scores in this round are lost. Use it after adding or removing a player."
+                    : "Re-roll this round? Scores in it are lost.",
+                  () => send("regen"),
+                )
+              }
+            >
+              {format.fixedSchedule ? "Re-draw this + later rounds" : "Re-roll this round"}
             </Btn>
             <Btn variant="ghost" onClick={() => confirmThen("Skip to next round even if scores are missing?", () => send("force_next"))}>
               Force next round
@@ -225,7 +268,7 @@ function AdminPanel({ password, onLogout }: { password: string; onLogout: () => 
       {state.current_round > 0 && (
         <>
           <div className="flex flex-wrap gap-2">
-            {Array.from({ length: state.current_round }, (_, i) => i + 1).map((r) => (
+            {Array.from({ length: format.fixedSchedule ? state.total_rounds : state.current_round }, (_, i) => i + 1).map((r) => (
               <button
                 key={r}
                 onClick={() => setViewRound(r)}
@@ -318,7 +361,13 @@ function AdminPanel({ password, onLogout }: { password: string; onLogout: () => 
         >
           Add player
         </Btn>
-        {state.phase === "playing" && <p className="text-sm">They slot into the next round.</p>}
+        {state.phase === "playing" && (
+          <p className="text-sm">
+            {format.fixedSchedule
+              ? "The schedule is already drawn: use “Re-draw this + later rounds” to include them."
+              : "They slot into the next round."}
+          </p>
+        )}
       </Card>
 
       <Card className="flex flex-col gap-2">
@@ -351,7 +400,7 @@ function AdminPanel({ password, onLogout }: { password: string; onLogout: () => 
       </Card>
 
       <h2 className="rule disp mt-4 pb-2 text-4xl">Leaderboard</h2>
-      <Leaderboard standings={standings} players={players} mode="players" />
+      <Leaderboard standings={standings} players={players} mode="players" format={format.id} />
     </div>
   );
 }

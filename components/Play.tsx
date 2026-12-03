@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ReactNode, useEffect, useState } from "react";
 import { api } from "@/lib/client";
+import { FormatConfig, formatOf, nextServer, serveOrder } from "@/lib/format";
 import { computeStandings } from "@/lib/standings";
 import { Match, Player, Snapshot, courtLabel, matchPlayers, teamOf } from "@/lib/types";
 import { Btn, Card, EmojiRain, ErrorBar, Leaderboard, PlayerChip, Topbar } from "./ui";
@@ -77,17 +78,138 @@ function Stepper({
   );
 }
 
+/**
+ * Padel scoring: tap a point for whoever won the rally. The total is fixed (24), so the counter also knows
+ * who serves: A1, B1, A2, B2, six rallies each. Kept in localStorage so a refresh mid-match loses nothing.
+ */
+function PadelCounter({
+  match,
+  me,
+  byId,
+  format,
+  initial,
+  busy,
+  onSubmit,
+}: {
+  match: Match;
+  me: Player;
+  byId: Map<string, Player>;
+  format: FormatConfig;
+  initial: { mine: number; theirs: number } | null;
+  busy: boolean;
+  onSubmit: (mine: number, theirs: number) => void;
+}): ReactNode {
+  const total = format.totalPoints ?? 0;
+  const key = `padel-points-${match.id}`;
+  const [pts, setPts] = useState<{ mine: number; theirs: number }>(() => {
+    if (initial) return initial;
+    try {
+      const raw = JSON.parse(localStorage.getItem(key) ?? "null") as { mine?: unknown; theirs?: unknown } | null;
+      if (raw && Number.isInteger(raw.mine) && Number.isInteger(raw.theirs)) {
+        const mine = Math.max(0, Math.min(total, raw.mine as number));
+        return { mine, theirs: Math.max(0, Math.min(total - mine, raw.theirs as number)) };
+      }
+    } catch {
+      // storage unavailable or corrupt: start from zero
+    }
+    return { mine: 0, theirs: 0 };
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify(pts));
+    } catch {
+      // storage unavailable: counting still works for this session
+    }
+  }, [key, pts]);
+
+  const played = pts.mine + pts.theirs;
+  const done = played >= total;
+  const turn = nextServer(match, played, format);
+  const order = serveOrder(match);
+  const change = (side: "mine" | "theirs", delta: 1 | -1): void =>
+    setPts((p) => {
+      const next = p[side] + delta;
+      if (next < 0 || (delta > 0 && p.mine + p.theirs >= total)) return p;
+      return { ...p, [side]: next };
+    });
+
+  const column = (side: "mine" | "theirs", title: string): ReactNode => (
+    <div className="flex flex-col items-stretch gap-2">
+      <div className="label text-center">{title}</div>
+      <div className="numeral text-center text-[60px] tabular-nums leading-none">{pts[side]}</div>
+      <button
+        onClick={() => change(side, 1)}
+        disabled={done}
+        aria-label={`Point to ${title}`}
+        className={`pill !min-h-16 !text-4xl !font-light !leading-none ${side === "mine" ? "pill-fill" : ""}`}
+      >
+        +1
+      </button>
+      <button
+        onClick={() => change(side, -1)}
+        disabled={pts[side] === 0}
+        aria-label={`Take a point off ${title}`}
+        className="pill !min-h-10 !text-xl !font-light !leading-none"
+      >
+        −1
+      </button>
+    </div>
+  );
+
+  return (
+    <div className="flex flex-1 flex-col justify-between gap-3">
+      <div className="card flex flex-col gap-1 !py-2">
+        {turn ? (
+          <>
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="label">Serving</span>
+                <PlayerChip p={turn.playerId ? byId.get(turn.playerId) : undefined} />
+                {turn.playerId === me.id && <span className="rect-tag">you</span>}
+              </span>
+              <span className="shrink-0 text-lg tabular-nums">
+                {turn.serveNo}/{format.servesPerPlayer}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-x-3 text-xs">
+              {order.map((id, i) => {
+                const p = id ? byId.get(id) : undefined;
+                return (
+                  <span key={i} className={i === turn.slot ? "font-bold underline" : "opacity-60"}>
+                    {p ? `${p.avatar} ${p.name}` : "—"}
+                  </span>
+                );
+              })}
+            </div>
+          </>
+        ) : (
+          <p className="disp text-center text-2xl">All {total} points played</p>
+        )}
+      </div>
+      <div className="grid grid-cols-2 gap-4">
+        {column("mine", "Us")}
+        {column("theirs", "Them")}
+      </div>
+      <Btn disabled={busy || !done} onClick={() => onSubmit(pts.mine, pts.theirs)}>
+        {done ? `Submit ${pts.mine}–${pts.theirs}` : `${total - played} points to go`}
+      </Btn>
+    </div>
+  );
+}
+
 function MatchCard({
   match,
   me,
   byId,
   courtName,
+  format,
   refresh,
 }: {
   match: Match;
   me: Player;
   byId: Map<string, Player>;
   courtName: string;
+  format: FormatConfig;
   refresh: () => Promise<void>;
 }): ReactNode {
   const myTeam = teamOf(match, me.id);
@@ -116,7 +238,7 @@ function MatchCard({
   const theirPair = myTeam === "a" ? [match.b1, match.b2] : [match.a1, match.a2];
   const myScore = myTeam === "a" ? match.score_a : match.score_b;
   const theirScore = myTeam === "a" ? match.score_b : match.score_a;
-  const pickled = match.score_a === 0 || match.score_b === 0;
+  const pickled = format.totalPoints === null && (match.score_a === 0 || match.score_b === 0);
   const submitterTeam = match.submitted_by ? teamOf(match, match.submitted_by) : null;
 
   const teamBlock = (ids: Array<string | null>, title: string): ReactNode => (
@@ -169,6 +291,20 @@ function MatchCard({
           </>
         )}
       </div>
+    );
+  } else if (format.totalPoints !== null) {
+    const submitPadel = (m: number, t: number): void =>
+      void act("submit", { scoreA: myTeam === "a" ? m : t, scoreB: myTeam === "a" ? t : m });
+    body = (
+      <PadelCounter
+        match={match}
+        me={me}
+        byId={byId}
+        format={format}
+        initial={hasScore ? { mine, theirs } : null}
+        busy={busy}
+        onSubmit={submitPadel}
+      />
     );
   } else {
     body = (
@@ -224,14 +360,25 @@ export function Play({
   onLeave: () => void;
 }): ReactNode {
   const { state, players, matches } = snap;
+  const format = formatOf(state);
   const [tab, setTab] = useState<"court" | "scores">(initialTab);
   const [mode, setMode] = useState<"players" | "couples">("players");
   const [dinks, setDinks] = useState(0);
   const [rain, setRain] = useState(false);
   const byId = new Map(players.map((p) => [p.id, p]));
-  const standings = computeStandings(players, matches);
+  const standings = computeStandings(players, matches, format.id);
   const current = matches.filter((m) => m.round === state.current_round);
   const mine = current.find((m) => matchPlayers(m).includes(me.id));
+  // fixed schedules know the next round already: show who you're with
+  const upNext = format.fixedSchedule
+    ? matches.find((m) => m.round === state.current_round + 1 && matchPlayers(m).includes(me.id))
+    : undefined;
+  const nameOf = (id: string | null): string => (id ? byId.get(id)?.name : undefined) ?? "—";
+  const nextIAmA = upNext ? teamOf(upNext, me.id) === "a" : false;
+  const nextTeam = upNext ? (nextIAmA ? [upNext.a1, upNext.a2] : [upNext.b1, upNext.b2]) : [];
+  const nextFoes = upNext ? (nextIAmA ? [upNext.b1, upNext.b2] : [upNext.a1, upNext.a2]) : [];
+  const nextPartner = nameOf(nextTeam.find((id) => id !== me.id) ?? null);
+  const nextOpponents = nextFoes.map(nameOf).join(" & ");
   const playedBefore = matches.some((m) => matchPlayers(m).includes(me.id));
   const waiting = current.filter((m) => !m.is_fun && m.status !== "confirmed").map((m) => courtLabel(state, m.court));
 
@@ -285,7 +432,9 @@ export function Play({
                   {p?.avatar} {p?.name}
                 </div>
                 <div className="text-lg">
-                  {s.wins} wins · {s.diff > 0 ? `+${s.diff}` : s.diff} points
+                  {format.id === "padel"
+                    ? `${s.pf} points · ${s.wins} wins`
+                    : `${s.wins} wins · ${s.diff > 0 ? `+${s.diff}` : s.diff} points`}
                 </div>
               </div>
             </div>
@@ -306,9 +455,17 @@ export function Play({
             {me.avatar} {me.name}
           </span>
         </div>
-        <Timer startedAt={state.round_started_at} skew={skew} />
+        {format.timed && <Timer startedAt={state.round_started_at} skew={skew} />}
         {mine ? (
-          <MatchCard key={mine.id} match={mine} me={me} byId={byId} courtName={courtLabel(state, mine.court)} refresh={refresh} />
+          <MatchCard
+            key={mine.id}
+            match={mine}
+            me={me}
+            byId={byId}
+            courtName={courtLabel(state, mine.court)}
+            format={format}
+            refresh={refresh}
+          />
         ) : !me.active ? (
           <Card className="flex flex-col gap-2 text-center">
             <p className="disp text-4xl">Sitting out</p>
@@ -324,6 +481,19 @@ export function Play({
             <p className="disp text-4xl">Resting</p>
             <p className="text-xl">Hydrate, cheer on a court. You&apos;re up next round.</p>
           </Card>
+        )}
+        {upNext && (!mine || mine.status === "confirmed") && (
+          <div className="card flex flex-col gap-1 !py-3">
+            <div className="label">
+              Next up · round {upNext.round} · court {courtLabel(state, upNext.court)}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 text-lg">
+              <span>
+                With <b>{nextPartner}</b>
+              </span>
+              <span className="opacity-70">vs {nextOpponents}</span>
+            </div>
+          </div>
         )}
         <p className="text-center text-sm">
           {waiting.length > 0
@@ -351,7 +521,7 @@ export function Play({
                 Couples
               </Btn>
             </div>
-            <Leaderboard standings={standings} players={players} mode={mode} highlightId={me.id} />
+            <Leaderboard standings={standings} players={players} mode={mode} highlightId={me.id} format={format.id} />
             <div className="flex justify-between text-sm underline opacity-70">
               <button onClick={onLeave}>Not {me.name}? Switch player</button>
               <Link href="/admin">Admin</Link>
